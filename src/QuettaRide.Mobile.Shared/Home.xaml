@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="QuettaRide.Mobile.Home" SafeAreaEdges="All"
+             BackgroundColor="{AppThemeBinding Light=#F6F5EF, Dark=#101E1B}">
+    <ContentPage.Resources>
+        <Style TargetType="Label">
+            <Setter Property="FontFamily" Value="sans-serif"/>
+            <Setter Property="TextColor" Value="{AppThemeBinding Light=#172D27, Dark=#EFF7F2}"/>
+            <Setter Property="LineBreakMode" Value="WordWrap"/>
+        </Style>
+        <Style x:Key="TabButton" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="Transparent"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontAttributes" Value="Bold"/>
+            <Setter Property="CornerRadius" Value="13"/>
+            <Setter Property="MinimumHeightRequest" Value="48"/>
+            <Setter Property="LineBreakMode" Value="WordWrap"/>
+            <Setter Property="Padding" Value="3,7"/>
+            <Setter Property="TextTransform" Value="None"/>
+            <Setter Property="ContentLayout" Value="Top,2"/>
+        </Style>
+    </ContentPage.Resources>
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
+        <Grid Padding="17,10" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" BackgroundColor="#0B4036">
+            <Grid WidthRequest="39" HeightRequest="39" VerticalOptions="Center" FlowDirection="LeftToRight"
+                  AutomationProperties.IsInAccessibleTree="False">
+                <Border BackgroundColor="#175649" StrokeThickness="0" StrokeShape="RoundRectangle 12"/>
+                <Path Data="M 5,27 L 16,12 L 22,20 L 27,13 L 35,26" Stroke="#F1F7EC" StrokeThickness="2.7"
+                      StrokeLineJoin="Round" StrokeLineCap="Round"/>
+                <Path Data="M 13,32 C 16,27 27,29 23,23" Stroke="#F3C463" StrokeThickness="2.2" StrokeLineCap="Round"/>
+                <Ellipse Fill="#F3C463" WidthRequest="5" HeightRequest="5" HorizontalOptions="Start" VerticalOptions="Start" Margin="26,6,0,0"/>
+            </Grid>
+            <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
+                <Label x:Name="Brand" FontSize="20" FontAttributes="Bold" TextColor="White"/>
+                <Label x:Name="BrandRole" FontSize="12" TextColor="#CCE1D2"/>
+            </VerticalStackLayout>
+            <Button x:Name="Language" Grid.Column="2" MinimumHeightRequest="48" Padding="13,4" CornerRadius="14"
+                    BackgroundColor="#175649" BorderColor="#568576" BorderWidth="1" TextColor="White"
+                    FontSize="14" TextTransform="None" Clicked="SwitchLanguage"/>
+        </Grid>
+        <ScrollView x:Name="PageScroll" Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Default">
+            <VerticalStackLayout x:Name="Body" Padding="18,20,18,24" Spacing="12" MaximumWidthRequest="650"
+                                 HorizontalOptions="Fill"/>
+        </ScrollView>
+        <Border x:Name="MessageBar" Grid.Row="2" StrokeThickness="0" Padding="16,10" IsVisible="False">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <ActivityIndicator x:Name="Spinner" IsVisible="False" Color="{AppThemeBinding Light=#126454, Dark=#A5E4C9}"
+                                   HeightRequest="20" WidthRequest="20" VerticalOptions="Center"/>
+                <Label Grid.Column="1" x:Name="Status" FontSize="14" VerticalOptions="Center"/>
+            </Grid>
+        </Border>
+        <Border x:Name="Tabs" Grid.Row="3" IsVisible="False" StrokeThickness="1"
+                Stroke="{AppThemeBinding Light=#D6DFD6, Dark=#354941}"
+                BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#192C26}" Padding="10,5">
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6" MaximumWidthRequest="650">
+                <Button x:Name="RideTab" ImageSource="tab_ride" Style="{StaticResource TabButton}" Clicked="OpenRide"/>
+                <Button x:Name="HistoryTab" ImageSource="tab_history" Grid.Column="1" Style="{StaticResource TabButton}" Clicked="OpenHistory"/>
+                <Button x:Name="AccountTab" ImageSource="tab_account" Grid.Column="2" Style="{StaticResource TabButton}" Clicked="OpenAccount"/>
+            </Grid>
+        </Border>
+        <BoxView x:Name="RestrictionTint" Grid.RowSpan="4" InputTransparent="True" IsVisible="False" Color="#50CE162B" />
+        <Border x:Name="RestrictionBanner" Grid.Row="1" VerticalOptions="Start" IsVisible="False" InputTransparent="True"
+                StrokeThickness="0" BackgroundColor="#A20F24" Padding="18,12">
+            <Label x:Name="RestrictionText" FontSize="18" FontAttributes="Bold" TextColor="White" />
+        </Border>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,326 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+
+namespace QuettaRide;
+public record Booking(Guid QuoteId,string Operation,string Note,ParcelInput? Parcel=null,Guid? CompanyId=null);
+public record PositionInput(double Lat,double Lng,double Accuracy,DateTimeOffset Observed);
+public record TripCommand(string Action,string? Pin=null,long? Amount=null,string? Reason=null,string? Operation=null,string? DeliveryCode=null,long? CodCollectedPaisa=null);
+public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,IDataProtectionProvider protection,PickupRoute approach,ILogger<Rides> log)
+{
+    readonly IDataProtector pins=protection.CreateProtector("trip-start-pin-v1");
+    readonly IDataProtector deliveryCodes=protection.CreateProtector("parcel-delivery-code-v1");
+    int Setting(string name,int fallback)=>cfg.GetValue("Dispatch:"+name,fallback);
+    static DateTime Now=>DateTime.UtcNow;
+    public static bool Inside(Area a,double lat,double lng)=>a.Enabled&&Rules.Km(a.Lat,a.Lng,lat,lng)<=a.RadiusKm;
+    public async Task<object> Quote(Guid customer,EstimateRequest req)=>QuoteView(await CreateQuote(customer,req));
+    public async Task<Quote> CreateQuote(Guid customer,EstimateRequest req)
+    {
+        if(req.ServiceType is not ("Ride" or "Rental" or "Parcel" or "Shop"))throw new RuleError("Unknown booking service.",400);
+        await ServiceControls.Require(db,req.ServiceType,req.VehicleType);
+        var rental=req.ServiceType=="Rental";
+        var vehicle=ServicePricing.Vehicle(req.VehicleType);
+        var published=await db.Set<PublishedVehicleRate>().FindAsync(vehicle);
+        var rate=ServicePricing.Effective(cfg,vehicle,published)??throw new RuleError("This vehicle is unavailable.",422);
+        if((rental && (req.RentalHours is <2 or >10 || rate.HourlyRatePaisa==0)) || (!rental && req.RentalHours!=0))
+            throw new RuleError("Choose an available hourly rental of 2 to 10 hours.",422);
+        if(req.ServiceType is ("Parcel" or "Shop") && req.VehicleType!="Bike")
+            throw new RuleError("Choose a bike for a delivery.",422);
+        if(req.Pickup==null)throw new RuleError("Choose a pickup.",400);
+        var destination=req.Destination??(rental?req.Pickup:throw new RuleError("Choose a destination.",400));
+        req.Pickup.Validate();destination.Validate();
+        var area=(await db.Set<Area>().Where(x=>x.Enabled).ToListAsync()).FirstOrDefault(x=>Inside(x,req.Pickup.Lat,req.Pickup.Lng)&&Inside(x,destination.Lat,destination.Lng))??throw new RuleError("Both locations must be inside the service area.",422);
+        MapZones.CheckStops(await MapZones.Active(db),vehicle,req.Pickup.Lat,req.Pickup.Lng,destination.Lat,destination.Lng);
+        var roundTrip=rental && req.Pickup.Lat==destination.Lat && req.Pickup.Lng==destination.Lng;
+        var estimate=roundTrip?new RouteEstimate(0,0,"Hourly reservation"):await routes.Estimate(req.Pickup,destination,req.VehicleType);
+        if(!roundTrip&&(estimate.Metres<100||estimate.Seconds<=0))throw new RuleError("Choose a different destination.",422);
+        var policy=await db.Set<Policy>().OrderByDescending(x=>x.Created).FirstAsync();
+        var baseFare=Rules.Fare(policy.Base,policy.PerKm,policy.PerMinute,policy.Minimum,policy.RoundTo,estimate.Metres,estimate.Seconds);
+        var fare=rental?checked(rate.HourlyRatePaisa*req.RentalHours):checked((long)decimal.Ceiling(baseFare*(decimal)rate.FareMultiplierBps/(10_000m*policy.RoundTo))*policy.RoundTo);
+        var q=new Quote{CustomerId=customer,AreaId=area.Id,PolicyId=policy.Id,VehicleType=req.VehicleType,ServiceType=req.ServiceType,RentalHours=req.RentalHours,HourlyRatePaisa=rental?rate.HourlyRatePaisa:0,Pickup=req.Pickup.Name,PickLat=req.Pickup.Lat,PickLng=req.Pickup.Lng,Destination=destination.Name,DropLat=destination.Lat,DropLng=destination.Lng,Metres=estimate.Metres,Seconds=estimate.Seconds,Provider=estimate.Provider,Fare=fare,Commission=Rules.Commission(fare,policy.CommissionBps),Expires=Now.AddMinutes(3)};
+        q.FareBasisJson = FareBasis.Capture(policy, rate, baseFare, fare);
+        db.Add(q);return q;
+    }
+    public static object QuoteView(Quote q)=>new{q.Id,fareDetails=FareBasis.Read(q),q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
+    public async Task<Trip> Book(Guid customer,Booking req,bool shopCheckout=false,bool batchDispatch=false,bool customerChooses=false)
+    {
+        var key=Rules.Required(req.Operation,80);
+        var previous=await db.Set<Trip>().SingleOrDefaultAsync(x=>x.CustomerId==customer&&x.BookingKey==key);
+        if(previous!=null){
+            if(previous.QuoteId!=req.QuoteId||previous.CompanyId!=req.CompanyId||previous.CustomerChooses!=customerChooses)throw new RuleError("Booking key already used.");
+            await ParcelFlow.CheckRetry(db,previous.Id,req.Parcel);
+            return previous;
+        }
+        var q=await db.Set<Quote>().FindAsync(req.QuoteId);
+        if(q==null||q.CustomerId!=customer)throw new RuleError("Quote unavailable.",404);
+        await ServiceControls.Require(db,q.ServiceType,q.VehicleType);
+        if(customerChooses) await ServiceControls.Require(db,"RiderChoice");
+        if(batchDispatch) await ServiceControls.Require(db,"Batch");
+        if(req.CompanyId.HasValue) await ServiceControls.Require(db,"Company");
+        if(q.ServiceType=="Parcel" && req.Parcel?.CodPaisa>0) await ServiceControls.Require(db,"COD");
+        if(customerChooses&&q.ServiceType!="Ride")throw new RuleError("Rider selection is available for rides only.",400);
+        if(q.ServiceType=="Shop"&&!shopCheckout)throw new RuleError("Confirm the basket through shop checkout.",409);
+        if(!batchDispatch&&await db.Set<DeliveryDrop>().AnyAsync(d=>d.QuoteId==req.QuoteId))
+            throw new RuleError("Confirm this delivery from its batch.");
+        if(q.Expires<=Now)throw new RuleError("Quote expired. Request a new estimate.");
+        if(req.CompanyId is Guid company && !await CompanyBilling.Choices(db,customer).AnyAsync(c=>c.Id==company))
+            throw new RuleError("Company billing is unavailable for this account.",403);
+        MapZones.CheckStops(await MapZones.Active(db),q.VehicleType,q.PickLat,q.PickLng,q.DropLat,q.DropLng);
+        var a=await db.Set<Area>().FindAsync(q.AreaId);
+        if(a==null||!Inside(a,q.PickLat,q.PickLng)||!Inside(a,q.DropLat,q.DropLng)) throw new RuleError("Route outside the current service area.");
+        if(await db.Set<Trip>().AnyAsync(x=>x.CustomerId==customer && (x.State=="Searching"||x.State=="Assigned"||x.State=="Arrived"||x.State=="InProgress")))throw new RuleError("You already have an active ride.");
+        if((req.Note?.Length??0)>200)throw new RuleError("Keep the pickup note under 200 characters.",400);
+        var t=new Trip{QuoteId=q.Id,CustomerId=customer,CompanyId=req.CompanyId,CustomerChooses=customerChooses,BookingKey=key,Note=req.Note??"",Created=Now,Deadline=Now.AddSeconds(Setting("SearchSeconds",150))};
+        ParcelFlow.Add(db,t,q.ServiceType,req.Parcel,deliveryCodes);
+        db.Add(t);Event(t,"Searching","Requested",customer);return t;
+    }
+    public void Event(Trip t,string kind,string detail,Guid? actor)
+    {
+        db.Add(new TripEvent{TripId=t.Id,Kind=kind,Detail=detail,Actor=actor,At=Now});
+        Notice(t.CustomerId,kind,t.Id);
+        if(t.RiderId.HasValue)Notice(t.RiderId.Value,kind,t.Id);
+    }
+    void Notice(Guid account,string kind,Guid trip)=>db.Add(new Notice{AccountId=account,Kind=kind,TripId=trip,Due=Now});
+    public async Task Location(Guid id,PositionInput input)
+    {
+        new Place("GPS",input.Lat,input.Lng).Validate();
+        var observed=input.Observed.UtcDateTime;
+        if(observed<Now.AddMinutes(-2)||observed>Now.AddSeconds(10)||!double.IsFinite(input.Accuracy)||input.Accuracy is <=0 or >100)throw new RuleError("A fresh, accurate GPS fix is needed.",422);
+        var pos=await db.Set<Position>().SingleOrDefaultAsync(x=>x.RiderId==id);
+        if(pos==null){pos=new Position{RiderId=id};db.Add(pos);}
+        else if(observed<=pos.Observed)throw new RuleError("Location is older than the last fix.");
+        var speed=pos.Observed==default?0:Rules.Km(pos.Lat,pos.Lng,input.Lat,input.Lng)*1000/(observed-pos.Observed).TotalSeconds;
+        pos.Lat=input.Lat;pos.Lng=input.Lng;pos.Accuracy=input.Accuracy;pos.Observed=observed;pos.Received=Now;pos.Suspect=speed>65;
+        var t=await Current(id);
+        if(t!=null && t.RiderId==id){db.Add(new TrackPoint{TripId=t.Id,Lat=pos.Lat,Lng=pos.Lng,Accuracy=pos.Accuracy,Received=Now,Observed=pos.Observed});Notice(t.CustomerId,"Location",t.Id);}
+    }
+    public async Task Online(Guid id,bool online)
+    {
+        var r=await db.Set<Rider>().SingleAsync(x=>x.AccountId==id);
+        if(online)
+        {
+            var p=await db.Set<Position>().SingleOrDefaultAsync(x=>x.RiderId==id);
+            if(!r.Approved||!await db.Set<Account>().AnyAsync(x=>x.Id==id&&x.Enabled)||p==null||p.Observed<Now.AddSeconds(-Setting("FreshSeconds",90))||p.Suspect)throw new RuleError("Approval and a fresh GPS fix are required.");
+            var reason=MapZones.Blocked(await MapZones.Active(db),"online",p.Lat,p.Lng,r.VehicleType,id);
+            if(reason!=null)throw new RuleError(reason,422);
+            if(!(await db.Set<Area>().Where(a=>a.Enabled).ToListAsync()).Any(a=>Inside(a,p.Lat,p.Lng)))throw new RuleError("Outside the service area.");
+        }
+        r.Online=online;
+    }
+    public Task<Trip?> Current(Guid account)=>db.Set<Trip>().SingleOrDefaultAsync(x=>(x.CustomerId==account||x.RiderId==account)&&(x.State=="Searching"||x.State=="Assigned"||x.State=="Arrived"||x.State=="InProgress"));
+    public async Task<object> Availability(double lat,double lng,string vehicleType)
+    {
+        new Place("Pickup",lat,lng).Validate();
+        ServicePricing.Vehicle(vehicleType);
+        var area=(await db.Set<Area>().Where(a=>a.Enabled).ToListAsync()).FirstOrDefault(a=>Inside(a,lat,lng));
+        // Pre-booking availability uses coarse geographic cells. Exact positions remain private until assignment.
+
+        var vehicles=area==null?[]:await Eligible(new Quote{AreaId=area.Id,PickLat=lat,PickLng=lng,DropLat=lat,DropLng=lng,VehicleType=vehicleType},preview:true);
+        var zones=vehicles.GroupBy(v=>(Lat:Math.Round(v.Lat,2),Lng:Math.Round(v.Lng,2)))
+            .Select(g=>new{lat=g.Key.Lat,lng=g.Key.Lng,count=g.Count()}).OrderByDescending(g=>g.count).ToList();
+        return new{vehicleType,available=vehicles.Count,zones};
+    }
+    async Task<List<(Guid Id,double Km,double Lat,double Lng)>> Eligible(Quote q,bool preview=false)
+    {
+        var started=System.Diagnostics.Stopwatch.GetTimestamp();
+        var since=Now.AddSeconds(-Setting("FreshSeconds",90));var radius=Setting("RadiusMetres",4500);
+        var area=await db.Set<Area>().FindAsync(q.AreaId);
+        if(area==null||!Inside(area,q.PickLat,q.PickLng)||!Inside(area,q.DropLat,q.DropLng))return [];
+        var zones=await MapZones.Active(db);
+        bool Allowed(Position p) => MapZones.CanOffer(zones,q,p,preview);
+        var searchLat=preview?Math.Round(q.PickLat,2):q.PickLat;
+        var searchLng=preview?Math.Round(q.PickLng,2):q.PickLng;
+        var now=Now;
+        var expectedEnd=now.AddSeconds(Setting("PickupSeconds",600)+(q.RentalHours>0?q.RentalHours*3600:Math.Max(q.Seconds,60)));
+        var query=from p in db.Set<Position>() join r in db.Set<Rider>() on p.RiderId equals r.AccountId
+             join a in db.Set<Account>() on r.AccountId equals a.Id
+             where a.Enabled&&r.Online&&r.Approved&&r.VehicleType==q.VehicleType&&!p.Suspect&&p.Observed>=since&&
+             !db.Set<CommuteDeparture>().Any(d=>d.RiderId==a.Id&&d.State=="Scheduled"&&d.StartUtc<expectedEnd&&d.EndUtc>now)&&
+             !db.Set<Trip>().Any(x=>x.RiderId==a.Id&&(x.State=="Assigned"||x.State=="Arrived"||x.State=="InProgress"))
+             select p;
+        if(db.Database.IsNpgsql()){
+            var near=db.Database.SqlQuery<Guid>($"""SELECT "RiderId" AS "Value" FROM "Position" WHERE ST_DWithin("Geo",ST_SetSRID(ST_MakePoint({searchLng},{searchLat}),4326)::geography,{radius})""");
+            query=query.Where(x=>near.Contains(x.RiderId));
+        }
+        var nearby=(await query.AsNoTracking().ToListAsync()).Where(x=>Inside(area,x.Lat,x.Lng) && Allowed(x)).Select(x=>(Id:x.RiderId,Km:Rules.Km(x.Lat,x.Lng,searchLat,searchLng),x.Lat,x.Lng)).Where(x=>x.Km*1000<=radius).OrderBy(x=>x.Km).ToList();
+        double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        RideMetrics.Nearby.Record(elapsed);
+        if(cfg.GetValue<bool>("Diagnostics:MeasureSearch"))log.LogInformation("Nearby rider search {Milliseconds} ms",elapsed);
+        return nearby;
+    }
+    public async Task Dispatch(Trip t)
+    {
+        if(t.State is "Assigned" or "Arrived"){
+            if(t.PickupDeadline<=Now){await Release(t,"Pickup timed out",null);}
+            else if(t.Reminded==null&&t.PickupDeadline<=Now.AddSeconds(60)){t.Reminded=Now;Event(t,"PickupReminder","Pickup deadline approaching",null);}
+            return;
+        }
+        if(t.State!="Searching")return;
+        var offers=await RoundOffers(t).ToListAsync();
+        foreach(var o in offers.Where(x=>OpenOffer(x.State)&&x.Expires<=Now))o.State="Expired";
+        if(t.Deadline<=Now || (offers.Count>=Setting("MaxOffers",8)&&offers.All(x=>!OpenOffer(x.State)))){
+            foreach(var o in offers.Where(x=>OpenOffer(x.State)))o.State="Expired";t.State="NoRiderFound";Event(t,t.State,"Search ended",null);return;
+        }
+        var pending=offers.Count(o=>o.State=="Pending");
+        var slots=Math.Min(2-pending,Setting("MaxOffers",8)-offers.Count);
+        if(slots<=0||(!t.CustomerChooses&&pending>0))return;
+        var q=await db.Set<Quote>().FindAsync(t.QuoteId)??throw new RuleError("Quote missing.");
+        foreach(var p in (await Eligible(q)).Where(p=>offers.All(x=>x.RiderId!=p.Id||x.State=="Cancelled")).Take(slots)){
+            db.Add(new Offer{TripId=t.Id,RiderId=p.Id,Created=Now,Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",30)),t.Deadline}.Min(),PickupKm=p.Km});Notice(p.Id,"Offer",t.Id);
+        }
+    }
+    public async Task<List<Account>> DispatchChoices(Trip trip)
+    {
+        if(trip.State is not ("Searching" or "Assigned" or "Arrived"))return [];
+        var quote=(await db.Set<Quote>().FindAsync(trip.QuoteId))!;
+        var tried=await RoundOffers(trip).Where(o=>o.State!="Pending"&&o.State!="Cancelled").Select(o=>o.RiderId).ToListAsync();
+        var nearby=(await Eligible(quote)).Select(r=>r.Id).Except(tried).Take(40).ToList();
+        return await db.Set<Account>().Where(a=>nearby.Contains(a.Id)).OrderBy(a=>a.Name).ToListAsync();
+    }
+    public async Task OfferTo(Trip trip,Guid rider,string reason)
+    {
+        if(trip.State=="Searching"&&trip.Deadline<=Now)throw new RuleError("Search has ended.");
+        if(!(await DispatchChoices(trip)).Any(a=>a.Id==rider))throw new RuleError("Rider is unavailable for this trip.");
+        var offers=await RoundOffers(trip).ToListAsync();
+        var chosen=offers.SingleOrDefault(o=>o.RiderId==rider&&o.State=="Pending");
+        if((chosen==null&&offers.Count>=Setting("MaxOffers",8))||(chosen!=null&&chosen.Expires<=Now))
+            throw new RuleError("Offer limit or deadline reached.");
+        if(trip.RiderId.HasValue)await Release(trip,reason,null);
+        if(!trip.CustomerChooses)foreach(var offer in offers.Where(o=>o.State=="Pending"&&o.RiderId!=rider))offer.State="Cancelled";
+        if(chosen==null){
+            var q=(await db.Set<Quote>().FindAsync(trip.QuoteId))!;
+            var position=await db.Set<Position>().SingleAsync(p=>p.RiderId==rider);
+            chosen=new Offer{TripId=trip.Id,RiderId=rider,Created=Now,PickupKm=Rules.Km(position.Lat,position.Lng,q.PickLat,q.PickLng),
+                Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",30)),trip.Deadline}.Min()};
+            db.Add(chosen);
+        }
+        Notice(rider,"Offer",trip.Id);
+        Event(trip,"DispatchOffer",reason,null);
+    }
+    public async Task<Trip> Respond(Guid id,Guid offerId,bool accept)
+    {
+        var o=await db.Set<Offer>().FindAsync(offerId);
+        if(o==null||o.RiderId!=id)throw new RuleError("Offer unavailable.",404);
+        var t=(await db.Set<Trip>().FindAsync(o.TripId))!;
+        if(accept&&o.State=="Accepted"&&t.RiderId==id)return t;
+        if(!accept&&o.State is ("Declined" or "Withdrawn"))return t;
+        if(t.State!="Searching"||!OpenOffer(o.State)||o.Expires<=Now||t.Deadline<=Now)throw new RuleError("Offer ended. Refresh for current offers.");
+        if(!accept){
+            if(o.State=="Proposed"){o.State="Withdrawn";Notice(t.CustomerId,"ProposalWithdrawn",t.Id);}
+            else o.State="Declined";
+            return t;
+        }
+        var q=(await db.Set<Quote>().FindAsync(t.QuoteId))!;
+        if(!(await Eligible(q)).Any(x=>x.Id==id))throw new RuleError("Rider is no longer eligible.");
+        if(t.CustomerChooses){
+            if(o.State!="Proposed"){
+                o.State="Proposed";o.Expires=new[]{Now.AddSeconds(Math.Clamp(Setting("ProposalSeconds",60),1,600)),t.Deadline}.Min();
+                Notice(t.CustomerId,"ProposalReceived",t.Id);
+            }
+            return t;
+        }
+        return await Assign(t,o,id);
+    }
+    static bool OpenOffer(string state)=>state is "Pending" or "Proposed";
+    IQueryable<Offer> RoundOffers(Trip trip){
+        var query=db.Set<Offer>().Where(o=>o.TripId==trip.Id);
+        return trip.SearchRestarted is DateTime since?query.Where(o=>o.Created>=since):query;
+    }
+    async Task<Trip> Assign(Trip trip,Offer winner,Guid actor)
+    {
+        winner.State="Accepted";trip.RiderId=winner.RiderId;trip.State="Assigned";
+        trip.PickupDeadline=Now.AddSeconds(Setting("PickupSeconds",600));ResetPin(trip);
+        var others=db.Set<Offer>().Where(o=>o.Id!=winner.Id&&(o.TripId==trip.Id||o.RiderId==winner.RiderId)&&(o.State=="Pending"||o.State=="Proposed"));
+        var lost=await (from o in others join t in db.Set<Trip>() on o.TripId equals t.Id
+            where o.State=="Proposed" select new{o.TripId,t.CustomerId,o.RiderId}).ToListAsync();
+        await others.ExecuteUpdateAsync(u=>u.SetProperty(x=>x.State,"Cancelled"));
+        foreach(var row in lost){
+            if(row.TripId!=trip.Id)Notice(row.CustomerId,"ProposalWithdrawn",row.TripId);
+            if(row.RiderId!=winner.RiderId)Notice(row.RiderId,"OfferClosed",row.TripId);
+        }
+        Event(trip,trip.State,trip.CustomerChooses?"Customer selected rider":"Offer accepted",actor);
+        return trip;
+    }
+    public void ResetPin(Trip t)
+    {
+        t.PinCipher=pins.Protect(RandomNumberGenerator.GetInt32(10000).ToString("D4"));t.PinExpiry=t.PickupDeadline;t.PinAttempts=0;t.LastPinAttempt=null;
+    }
+    async Task Release(Trip t,string reason,Guid? actor)
+    {
+        await db.Set<TripShare>().Where(x=>x.TripId==t.Id).ExecuteDeleteAsync();
+        Event(t,"Released",reason,actor);t.RiderId=null;t.PinCipher=null;t.PickupDeadline=null;t.Reminded=null;t.State="Searching";t.Deadline=Now.AddSeconds(Setting("SearchSeconds",150));
+        await db.Set<Offer>().Where(x=>x.TripId==t.Id&&(x.State=="Pending"||x.State=="Proposed")).ExecuteUpdateAsync(u=>u.SetProperty(x=>x.State,"Cancelled"));
+        Event(t,t.State,"Redispatch",actor);
+    }
+    public async Task<IResult> Command(Guid actor,Guid tripId,TripCommand req)
+    {
+        var t=await db.Set<Trip>().FindAsync(tripId);
+        if(t==null||(t.CustomerId!=actor&&t.RiderId!=actor))throw new RuleError("Trip unavailable.",404);
+        bool rider=t.RiderId==actor;
+        switch(req.Action){
+            case "reset-delivery-code" when !rider && Rules.Active(t.State):
+                var resetParcel=await db.Set<Parcel>().FindAsync(t.Id)??throw new RuleError("No parcel on this trip.");
+                ParcelFlow.ResetCode(resetParcel,deliveryCodes);Event(t,"DeliveryCodeReset","Sender issued a new delivery code",actor);break;
+            case "reset-pin" when !rider && t.State is "Assigned" or "Arrived":
+                if(t.PickupDeadline<=Now)throw new RuleError("Pickup expired.");
+                ResetPin(t);Event(t,"PinReset","Customer requested a new PIN",actor);break;
+            case "cancel" when t.State=="Cancelled":break;
+            case "cancel" when t.State is "Searching" or "Assigned" or "Arrived":
+                var reason=Rules.Required(req.Reason,200);
+                if(rider){await Release(t,reason,actor);break;}
+                t.State="Cancelled";t.PinCipher=null;
+                await db.Set<Offer>().Where(x=>x.TripId==t.Id&&(x.State=="Pending"||x.State=="Proposed")).ExecuteUpdateAsync(u=>u.SetProperty(x=>x.State,"Cancelled"));
+                Event(t,t.State,reason,actor);break;
+            case "arrive" when rider && t.State=="Arrived":break;
+            case "arrive" when rider && t.State=="Assigned" && t.PickupDeadline>Now:t.State="Arrived";Event(t,t.State,"At pickup",actor);break;
+            case "start" when rider && t.State=="InProgress":break;
+            case "start" when rider && t.State=="Arrived":
+                if(t.PinExpiry<=Now||t.PinAttempts>=5||t.PinCipher==null)throw new RuleError("PIN expired or locked.");
+                if(t.LastPinAttempt>Now.AddSeconds(-2))throw new RuleError("Wait before retrying.",429);
+                t.LastPinAttempt=Now;t.PinAttempts++;
+                if(pins.Unprotect(t.PinCipher)!=req.Pin)return Results.Json(new{error="Incorrect trip PIN."},statusCode:400);
+                t.State="InProgress";t.PinCipher=null;Event(t,t.State,"PIN verified",actor);break;
+            case "complete" when rider && t.State=="Completed":break;
+            case "complete" when rider && t.State=="InProgress":
+                var delivery=await db.Set<Parcel>().FindAsync(t.Id);
+                if(delivery!=null && ParcelFlow.Confirm(delivery,req,deliveryCodes) is IResult error)return error;
+                t.State="Completed";t.Completed=Now;
+                await CompanyBilling.Charge(db,t);
+                Event(t,t.State,delivery==null?"Destination reached":"Recipient code verified; goods collection recorded",actor);break;
+            case "cash" when rider && t.State=="Completed":
+                if(await db.Set<WalletEntry>().AnyAsync(x=>x.TripId==t.Id && x.Kind=="Fare"))throw new RuleError("This fare was paid from the customer's wallet.");
+                if(t.CompanyId.HasValue)throw new RuleError("The company pays the fare. No ride cash is due.");
+                var op=Rules.Required(req.Operation,80);
+                if(req.Amount is null or <0 or >10000000)throw new RuleError("Invalid amount in paisa.",400);
+                var prior=await db.Set<Cash>().SingleOrDefaultAsync(x=>x.TripId==t.Id);
+                if(prior!=null){if(prior.Collected!=req.Amount)throw new RuleError("A different amount was already recorded.");break;}
+                var q=(await db.Set<Quote>().FindAsync(t.QuoteId))!;
+                if(t.CustomerChooses && req.Amount!=q.Fare)throw new RuleError("Record the exact fare agreed with the customer. Report a collection discrepancy to support.",400);
+                if(q.ServiceType is ("Parcel" or "Shop") && req.Amount>q.Fare)
+                    throw new RuleError("Record only the delivery fare here. Goods cash is already recorded separately.",400);
+                db.Add(new Cash{TripId=t.Id,RiderId=actor,Operation=op,Expected=q.Fare,Collected=req.Amount.Value,Commission=q.Commission,Created=Now});Event(t,"CashRecorded",Rules.Pkr(req.Amount.Value),actor);break;
+            default:throw new RuleError("This action is unavailable in the current trip state.");
+        }
+        return Results.Ok(new{t.Id,t.State});
+    }
+    public async Task<object> View(Trip t,Guid viewer)
+    {
+        var q=(await db.Set<Quote>().FindAsync(t.QuoteId))!;
+        var partner=t.RiderId==null?null:await db.Set<Account>().FindAsync(t.RiderId);
+        var customer=await db.Set<Account>().FindAsync(t.CustomerId);
+        var bike=partner==null?null:await db.Set<Rider>().SingleAsync(x=>x.AccountId==partner.Id);
+        var pos=partner==null||!Rules.Assigned(t.State)?null:await db.Set<Position>().SingleOrDefaultAsync(x=>x.RiderId==partner.Id);
+        var cash=await db.Set<Cash>().SingleOrDefaultAsync(x=>x.TripId==t.Id);
+        var walletPaid=t.State=="Completed" && await db.Set<WalletEntry>().AnyAsync(x=>x.TripId==t.Id && x.Kind=="Fare");
+        var photo=partner==null||!Rules.Assigned(t.State)?null:await db.Set<Document>().Where(d=>d.RiderId==partner.Id&&d.Kind=="photo"&&d.Status=="Approved").OrderByDescending(d=>d.Created).Select(d=>(Guid?)d.Id).FirstOrDefaultAsync();
+        var parcel=ParcelFlow.View(await db.Set<Parcel>().FindAsync(t.Id),t,viewer,deliveryCodes);
+        return new{t.Id,t.State,t.CustomerChooses,t.Created,t.Completed,t.Note,quote=QuoteView(q),t.PickupDeadline,partner=partner?.Name,plate=bike?.Plate,photo,parcel,
+          approach=t is {State:"Assigned",RiderId:Guid rider}?await approach.For(rider,q):null,
+          contact=Rules.Assigned(t.State)?(t.CustomerId==viewer?partner?.Phone:customer?.Phone):null,
+          pin=t.CustomerId==viewer&&t.PinCipher!=null&&t.PinExpiry>Now?pins.Unprotect(t.PinCipher):null,
+          position=pos==null?null:new{pos.Lat,pos.Lng,pos.Observed,stale=pos.Observed<Now.AddSeconds(-Setting("FreshSeconds",90))},
+            payment=walletPaid ? (object)new {method="Wallet",amount=q.Fare} : await CompanyBilling.Payment(db,t),walletPaid,
+            sharingAvailable=t.CustomerId==viewer && Rules.Assigned(t.State) && TripSharing.BaseUrl(cfg)!=null,
+          cash=cash==null?null:new{cash.Expected,collected=cash.Corrected??cash.Collected,reported=cash.Collected,cash.Commission,cash.Created},serverTime=Now};
+    }
+}

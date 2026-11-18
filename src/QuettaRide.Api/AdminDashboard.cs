@@ -1,0 +1,240 @@
+using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace QuettaRide;
+
+public static partial class AdminEndpoints
+{
+    static void MapDashboard(RouteGroupBuilder admin)
+    {
+        admin.MapGet("",Overview);
+        admin.MapGet("/access-denied",(HttpContext ctx) =>
+            ConsolePage(ctx,"Access restricted","Your account does not have permission to use this workspace.",
+                "<a class=action href='/admin'>Back to overview</a>",status:403));
+        admin.MapGet("/activity",ActivityPage).RequireAuthorization(policy => policy.RequireRole(StaffAccess.Owner));
+        var controls = admin.MapGroup("/features").RequireAuthorization(policy =>
+            policy.RequireAssertion(c => StaffAccess.Has(c.User,"features")));
+        controls.MapGet("",FeaturesPage);
+        controls.MapPost("/{code}",UpdateFeature);
+        var accounts = admin.MapGroup("/access").RequireAuthorization(policy => policy.RequireRole(StaffAccess.Owner));
+        accounts.MapGet("",AdministratorList);
+        accounts.MapGet("/new",(HttpContext ctx,IAntiforgery af) =>
+            AccessForm(ctx,af,null,[],true));
+        accounts.MapGet("/{id}",EditAdmin);
+        accounts.MapPost("/new",CreateAdmin);
+        accounts.MapPost("/{id}",UpdateAdmin);
+    }
+
+    static async Task<IResult> Overview(HttpContext ctx,RideDb db)
+    {
+        bool Can(string code) => StaffAccess.Has(ctx.User,code);
+        var metrics = new StringBuilder();
+        void Metric(string name,int count,string icon,string tone,string url)
+        {
+            metrics.Append($"<div class='metric {tone}'><dt><span class=metric-icon>{Icon(icon)}</span><a href='{url}'>{E(name)}</a></dt><dd>{count:N0}</dd></div>");
+        }
+        if(Can("bookings"))
+        {
+            Metric("Searching for a rider",await db.Set<Trip>().CountAsync(t=>t.State=="Searching"),"dispatch","amber","/admin/dispatch?q=Searching");
+            var midnight = DateTime.UtcNow.AddHours(5).Date.AddHours(-5);
+            Metric("Bookings today",await db.Set<Trip>().CountAsync(t=>t.Created>=midnight),"clock","mint","/admin/dispatch");
+        }
+        if(Can("support"))
+            Metric("Open support cases",await db.Set<Ticket>().CountAsync(t=>t.Status=="Open"),"support","blue","/admin/support");
+        if(Can("features"))
+            Metric("Services paused",await db.Set<ServiceSwitch>().CountAsync(x=>!x.Enabled),"settings","amber","/admin/features?state=off");
+        var body = new StringBuilder();
+        if(metrics.Length>0) body.Append("<dl class=metrics>"+metrics+"</dl>");
+        var links = StaffAccess.Modules.Where(m=>Can(m.Code)).DistinctBy(m=>m.Url)
+            .Select(m=>WorkspaceLink(m.Url,m.Label,m.Icon)).ToList();
+        if(ctx.User.IsInRole(StaffAccess.Owner))
+        {
+            links.Add(WorkspaceLink("/admin/access","Administrators","riders"));
+            links.Add(WorkspaceLink("/admin/operations","Staff and alerts","alerts"));
+        }
+        body.Append(Panel("Workspaces",links.Count>0 ? "<div class=work-grid>"+string.Concat(links)+"</div>" :
+            Empty("No workspaces assigned","Contact your super admin to request access.")));
+        if(ctx.User.IsInRole(StaffAccess.Owner))
+        {
+            var events=await db.Set<Audit>().OrderByDescending(a=>a.At).ThenByDescending(a=>a.Id).Take(8).ToListAsync();
+            body.Append(Panel("Recent staff activity",ActivityTable(events)+
+                "<a class=activity-link href='/admin/activity'>View all staff activity</a>"));
+        }
+        return ConsolePage(ctx,"Operations overview","Quetta service activity and your assigned workspaces.",body.ToString());
+    }
+
+    static string WorkspaceLink(string url,string title,string icon) =>
+        $"<a class=work-link href='{url}'>{Icon(icon)}<strong>{E(title)}</strong><span aria-hidden=true>›</span></a>";
+
+    static string ActivityTable(List<Audit> events) => events.Count==0
+        ? Empty("No activity found","Staff changes that match this view will appear here.")
+        : "<div class=table-scroll><table><thead><tr><th>Action</th><th>Staff member</th><th>Change</th><th>Quetta time</th></tr></thead><tbody>"+
+          string.Concat(events.Select(a=>$"<tr><td>{E(a.Action)}</td><td>{E(a.Actor)}</td><td>{E(a.Reason)}</td><td>{Time(a.At)}</td></tr>"))+"</tbody></table></div>";
+
+    static async Task<IResult> ActivityPage(HttpContext ctx,RideDb db,string? q,int? page)
+    {
+        var index=Math.Clamp(page??0,0,10000);
+        var term=q?.Trim()??"";
+        var events=await db.Set<Audit>().AsNoTracking()
+            .Where(a=>term=="" || a.Actor.Contains(term) || a.Action.Contains(term) || a.Reason.Contains(term) || a.Subject.Contains(term))
+            .OrderByDescending(a=>a.At).ThenByDescending(a=>a.Id).Skip(index*30).Take(31).ToListAsync();
+        return ConsolePage(ctx,"Staff activity","Review changes to administrator access, service availability and daily operations.",
+            Panel("Audit history",Search("Find activity",term,"Staff member, action or change")+ActivityTable(events.Take(30).ToList())+Pager(index,events.Count>30,term)));
+    }
+
+    static async Task<IResult> FeaturesPage(HttpContext ctx,RideDb db,IAntiforgery af,string? saved,string? state)
+    {
+        var rows=await db.Set<ServiceSwitch>().AsNoTracking().ToDictionaryAsync(x=>x.Code);
+        var token=Token(ctx,af);
+        var body=new StringBuilder();
+        state=state is "on" or "off" ? state : "all";
+        var active=ServiceControls.Features.Count(f=>rows[f.Code].Enabled);
+        string Filter(string key,string label,int count) =>
+            $"<a href='/admin/features?state={key}'{(state==key?" aria-current=page":"")}>{label} <b>{count}</b></a>";
+        body.Append("<nav class=filter-tabs aria-label='Service status'>"+Filter("all","All",ServiceControls.Features.Length)+
+            Filter("on","On",active)+Filter("off","Off",ServiceControls.Features.Length-active)+"</nav>");
+        if(ServiceControls.Features.FirstOrDefault(f=>f.Code==saved) is {} updated)
+            body.Append($"<p role=status class=feedback>{E(updated.Name)} settings saved.</p>");
+        var visible=ServiceControls.Features.Where(f=>state=="all" || rows[f.Code].Enabled==(state=="on")).ToList();
+        if(visible.Count==0) body.Append(Panel("Service availability",Empty(state=="off"?"No paused services":"No enabled services","Choose All to see every service switch.")));
+        foreach(var group in visible.GroupBy(f=>f.Group))
+        {
+            var cards=new StringBuilder();
+            foreach(var f in group)
+            {
+                var row=rows[f.Code];
+                var label=row.Enabled?"On":"Off";
+                cards.Append($"<div class=switch-row><div><strong>{E(f.Name)}</strong><p>{E(f.Scope)}</p></div><span class='badge {(row.Enabled?"green":"gray")}'>{label}</span>"+
+                    Form("/admin/features/"+f.Code,token,Hidden("state",state)+Hidden("version",row.Version)+Hidden("enabled",row.Enabled?"false":"true"),
+                        (row.Enabled?"Turn off":"Turn on")+" "+f.Name,"switch-action")+"</div>");
+            }
+            body.Append(Panel(group.Key,cards.ToString()));
+        }
+        return ConsolePage(ctx,"Service switches","Control new requests across Quetta Ride. Active trips can continue to completion.",body.ToString());
+    }
+
+    static async Task<IResult> UpdateFeature(string code,HttpContext ctx,RideDb db)
+    {
+        var feature=ServiceControls.Features.FirstOrDefault(f=>f.Code==code) ?? throw new RuleError("Unknown service.",404);
+        var row=await db.Set<ServiceSwitch>().FindAsync(code) ?? throw new RuleError("Service unavailable.",404);
+        var form=await ctx.Request.ReadFormAsync();
+        if(!bool.TryParse(form["enabled"],out var enabled) || !int.TryParse(form["version"],out var version))
+            throw new RuleError("Invalid service setting.",400);
+        if(version!=row.Version) throw new RuleError("This setting changed. Reload service switches before saving.",409);
+        if(enabled!=row.Enabled)
+        {
+            row.Enabled=enabled;
+            row.Version++;
+            Audit(db,ctx.User,"Updated service switch",code,feature.Name+(enabled?" on":" off"));
+        }
+        var state=form["state"].ToString();
+        return Results.Redirect("/admin/features?saved="+code+(state is "on" or "off" ? "&state="+state : ""));
+    }
+
+    static async Task<IResult> AdministratorList(HttpContext ctx,RideDb db,UserManager<IdentityUser> users,string? q,int? page)
+    {
+        var index=Math.Clamp(page??0,0,10000);
+        var query=q?.Trim().ToUpperInvariant()??"";
+        var list=await db.Users.Where(u=>query=="" || u.NormalizedUserName!.Contains(query))
+            .OrderBy(u=>u.NormalizedUserName).ThenBy(u=>u.Id).Skip(index*30).Take(31).ToListAsync();
+        var rows=new StringBuilder();
+        var pageUsers=list.Take(30).ToList();
+        var ids=pageUsers.Select(u=>u.Id).ToArray();
+        var grants=await StaffAccess.EffectiveGrants(db).Where(g=>ids.Contains(g.UserId)).ToListAsync();
+        var userRoles=await (from m in db.UserRoles join r in db.Roles on m.RoleId equals r.Id
+                             where ids.Contains(m.UserId) select new { m.UserId, r.Name }).ToListAsync();
+        foreach(var user in pageUsers)
+        {
+            var roles=userRoles.Where(r=>r.UserId==user.Id).Select(r=>r.Name).ToList();
+            var owner=roles.Contains(StaffAccess.Owner);
+            var role=owner?"Super admin":roles.Contains(StaffAccess.Scoped)?"Delegated admin":string.Join(", ",roles);
+            var name=owner?E(user.UserName):$"<a href='/admin/access/{E(user.Id)}'>{E(user.UserName)}</a>";
+            var enabled=!await users.IsLockedOutAsync(user);
+            var codes=grants.Where(g=>g.UserId==user.Id).Select(g=>g.Code).ToHashSet();
+            var labels=StaffAccess.Modules.Where(m=>codes.Contains(m.Code)).Select(m=>"<li>"+E(m.Label)+"</li>").ToArray();
+            var summary=owner?"All workspaces and staff management":labels.Length==0?"No workspaces assigned":
+                $"<details class=permission-summary><summary>{labels.Length} assigned</summary><ul>{string.Concat(labels)}</ul></details>";
+            rows.Append($"<tr><td>{name}</td><td>{E(role)}</td><td>{summary}</td><td><span class='badge {(enabled?"green":"red")}'>{(enabled?"Enabled":"Locked")}</span></td><td>{(user.TwoFactorEnabled?"Enrolled":"Pending")}</td></tr>");
+        }
+        var table=rows.Length==0?Empty("No matching accounts","Try a different username.") :
+            "<div class=table-scroll><table><thead><tr><th>Username</th><th>Access profile</th><th>Permissions</th><th>Status</th><th>Authenticator</th></tr></thead><tbody>"+rows+"</tbody></table></div>";
+        return ConsolePage(ctx,"Administrators","Create staff logins and choose which operations each person can perform.",
+            Panel("Staff directory",Search("Find staff",q,"Username")+table+Pager(index,list.Count>30,q)),
+            "<a class=action href='/admin/access/new'>Add administrator</a>");
+    }
+
+    static IResult AccessForm(HttpContext ctx,IAntiforgery af,IdentityUser? user,IEnumerable<string> selected,bool enabled)
+    {
+        var choices=selected.ToHashSet();
+        var fields=user==null ? Input("name","Username",attributes:"maxlength=80 autocomplete=off")+
+            Input("password","Initial password","password",attributes:"minlength=12 autocomplete=new-password") :
+            Hidden("version",user.ConcurrencyStamp!);
+        fields+="<fieldset class=grant-box><legend>Workspace permissions</legend><p class=field-hint>Dispatch and cash settlement include booking timelines. Editing products includes the shop catalogue.</p><div class=grant-grid>"+
+            string.Concat(StaffAccess.Modules.Select(m=>Check("grant."+m.Code,m.Label,choices.Contains(m.Code))))+"</div></fieldset>";
+        if(user!=null) fields+=Check("enabled","Account enabled",enabled)+Input("reason","Reason for this change",attributes:"maxlength=180");
+        return ConsolePage(ctx,user==null?"Add administrator":"Access for "+user.UserName,
+            "Select the permissions this account needs. Only a super admin can manage other staff accounts.",
+            Panel("Account access",Form(user==null?"/admin/access/new":"/admin/access/"+user.Id,Token(ctx,af),fields,user==null?"Create administrator":"Save access")),
+            "<a class=action href='/admin/access'>Staff directory</a>");
+    }
+
+    static async Task<IdentityUser> Editable(string id,UserManager<IdentityUser> users)
+    {
+        var user=await users.FindByIdAsync(id) ?? throw new RuleError("Staff account unavailable.",404);
+        if(await users.IsInRoleAsync(user,StaffAccess.Owner)) throw new RuleError("This super admin account is protected.",403);
+        return user;
+    }
+    static async Task<IResult> EditAdmin(string id,HttpContext ctx,UserManager<IdentityUser> users,IAntiforgery af,IUserClaimsPrincipalFactory<IdentityUser> factory)
+    {
+        var user=await Editable(id,users);
+        var principal=await factory.CreateAsync(user);
+        return AccessForm(ctx,af,user,principal.FindAll(StaffAccess.Claim).Select(c=>c.Value),!await users.IsLockedOutAsync(user));
+    }
+    static HashSet<string> Grants(IFormCollection form)
+    {
+        var selected=form.Keys.Where(k=>k.StartsWith("grant.",StringComparison.Ordinal)).Select(k=>k[6..]).ToHashSet();
+        if(selected.Any(code=>!StaffAccess.Modules.Any(m=>m.Code==code))) throw new RuleError("Unknown permission.",400);
+        if(selected.Contains("dispatch") || selected.Contains("finance")) selected.Add("bookings");
+        if(selected.Contains("catalogue")) selected.Add("merchants");
+        return selected;
+    }
+    static async Task Assign(IdentityUser user,HashSet<string> grants,RideDb db,UserManager<IdentityUser> users)
+    {
+        var old=await users.GetRolesAsync(user);
+        if(!old.SequenceEqual([StaffAccess.Scoped]))
+        {
+            Setup.Check(await users.RemoveFromRolesAsync(user,old));
+            Setup.Check(await users.AddToRoleAsync(user,StaffAccess.Scoped));
+        }
+        var current=await db.Set<StaffUserPermission>().Where(g=>g.UserId==user.Id).ToListAsync();
+        db.RemoveRange(current.Where(g=>!grants.Contains(g.Code)));
+        foreach(var code in grants.Except(current.Select(g=>g.Code)))
+            db.Add(new StaffUserPermission { UserId=user.Id, Code=code });
+    }
+    static async Task<IResult> CreateAdmin(HttpContext ctx,RideDb db,UserManager<IdentityUser> users)
+    {
+        var form=await ctx.Request.ReadFormAsync();
+        var grants=Grants(form);
+        var user=new IdentityUser(Rules.Required(form["name"],80));
+        Setup.Check(await users.CreateAsync(user,form["password"].ToString()));
+        await Assign(user,grants,db,users);
+        Audit(db,ctx.User,"Created delegated admin",user.Id,$"{user.UserName} · {string.Join(", ",grants.Order())}");
+        return Results.Redirect("/admin/access");
+    }
+    static async Task<IResult> UpdateAdmin(string id,HttpContext ctx,RideDb db,UserManager<IdentityUser> users)
+    {
+        var user=await Editable(id,users);
+        var form=await ctx.Request.ReadFormAsync();
+        if(form["version"]!=user.ConcurrencyStamp) throw new RuleError("This account changed. Reload its access settings.",409);
+        var reason=Rules.Required(form["reason"],180);
+        var grants=Grants(form);
+        await Assign(user,grants,db,users);
+        var enabled=form.ContainsKey("enabled");
+        Setup.Check(await users.SetLockoutEndDateAsync(user,enabled?null:DateTimeOffset.MaxValue));
+        Setup.Check(await users.UpdateSecurityStampAsync(user));
+        Audit(db,ctx.User,"Changed administrator access",user.Id,$"{user.UserName} · {(enabled?"enabled":"disabled")} · {string.Join(", ",grants.Order())} · {reason}");
+        return Results.Redirect("/admin/access");
+    }
+}

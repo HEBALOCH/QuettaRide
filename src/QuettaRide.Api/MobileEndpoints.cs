@@ -1,0 +1,111 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+namespace QuettaRide;
+public record ProfileEdit(string Name,string? Plate,string? VehicleType=null);
+public record Toggle(bool Online);
+public record Answer(bool Accept);
+public record Feedback(string Message,int Stars=0);
+public record DeviceInput(string Token);
+public static class MobileEndpoints
+{
+    public static void Map(RouteGroupBuilder api,string root)
+    {
+        var m=api.MapGroup("").RequireAuthorization("mobile");
+        TripIncidents.Map(m);
+        var c=m.MapGroup("/customer").RequireAuthorization("Customer");
+        Rides.MapSelection(c);
+        DeliveryBatches.Map(c);
+        var p=m.MapGroup("/partner").RequireAuthorization("Partner");
+        p.MapGet("/bonuses",(ClaimsPrincipal user,RideDb db)=>PartnerBonuses.Progress(db,user.Id()));
+        PartnerTraining.Map(p);
+        Instalments.Map(c);
+        m.MapPost("/account/close",(CodeRequest proof,ClaimsPrincipal u,Accounts accounts,Rides rides)=>accounts.Close(u.Id(),proof,rides)).RequireRateLimiting("phone");
+        m.MapPost("/auth/logout",async(ClaimsPrincipal u,RideDb db)=>{await db.Set<Session>().Where(x=>x.AccountId==u.Id()&&!x.Revoked).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Revoked,true));await db.Set<Device>().Where(x=>x.AccountId==u.Id()).ExecuteDeleteAsync();return Results.NoContent();});
+        m.MapGet("/me",async(ClaimsPrincipal u,RideDb db)=>{var a=(await db.Set<Account>().FindAsync(u.Id()))!;var r=await db.Set<Rider>().SingleOrDefaultAsync(x=>x.AccountId==a.Id);return new{a.Name,a.Phone,a.Role,plate=r?.Plate,vehicleType=r?.VehicleType,online=r?.Online,approved=r?.Approved,review=r?.Review,reason=r?.Reason};});
+        m.MapPost("/me",async(ProfileEdit input,ClaimsPrincipal u,RideDb db,Rides rides)=>{
+            var a=(await db.Set<Account>().FindAsync(u.Id()))!;
+            a.Name=Rules.Required(input.Name,80);
+            if(a.Role=="Partner"&&(input.Plate!=null||input.VehicleType!=null)){
+                var r=await db.Set<Rider>().SingleAsync(x=>x.AccountId==a.Id);
+                var plate=input.Plate==null?r.Plate:Rules.Required(input.Plate,24);
+                var vehicle=input.VehicleType==null?r.VehicleType:ServicePricing.Vehicle(input.VehicleType);
+                if(r.Plate!=plate||r.VehicleType!=vehicle){
+                    if(await rides.Current(a.Id)!=null)throw new RuleError("Finish the current booking before changing vehicles.");
+                    if(await db.Set<CommuteDeparture>().AnyAsync(d=>d.RiderId==a.Id&&d.State=="Scheduled"&&d.EndUtc>DateTime.UtcNow))
+                        throw new RuleError("Ask dispatch to cancel outstanding scheduled departures before changing vehicles.");
+                    if(r.Plate.Length>0)
+                        await db.Set<Document>().Where(d=>d.RiderId==a.Id&&d.Kind=="bike").ExecuteUpdateAsync(s=>s.SetProperty(d=>d.Status,"Replaced"));
+                    await db.Set<Offer>().Where(o=>o.RiderId==a.Id&&(o.State=="Pending"||o.State=="Proposed")).ExecuteUpdateAsync(s=>s.SetProperty(o=>o.State,"Cancelled"));
+                    r.Plate=plate;r.VehicleType=vehicle;r.Approved=false;r.Online=false;r.Review="Pending";r.Reason="";
+                }
+            }
+            return Results.NoContent();
+        });
+        m.MapPost("/device",async(DeviceInput input,ClaimsPrincipal u,RideDb db)=>{var token=Rules.Required(input.Token,4096);var d=await db.Set<Device>().SingleOrDefaultAsync(x=>x.Token==token);if(d==null){d=new Device{Token=token};db.Add(d);}d.AccountId=u.Id();d.Updated=DateTime.UtcNow;return Results.NoContent();});
+        m.MapGet("/places",(string? q,IAddresses maps)=>maps.Search((q??"").Length<=100?q??"":throw new RuleError("Search too long.",400)));
+        c.MapGet("/availability",(double lat,double lng,string vehicleType,Rides rides)=>rides.Availability(lat,lng,vehicleType));
+        c.MapPost("/quotes",(EstimateRequest req,ClaimsPrincipal u,Rides rides)=>rides.Quote(u.Id(),req));
+        c.MapGet("/companies",async(ClaimsPrincipal u,RideDb db)=>await CompanyBilling.Choices(db,u.Id()).OrderBy(x=>x.Name).ThenBy(x=>x.Id).Select(x=>new{x.Id,x.Name}).ToListAsync());
+        c.MapPost("/book",async(Booking req,ClaimsPrincipal u,Rides rides)=>{var t=await rides.Book(u.Id(),req);return new{t.Id,t.State};});
+        m.MapGet("/active",async(ClaimsPrincipal u,Rides rides)=>{var t=await rides.Current(u.Id());return Results.Ok(new{trip=t==null?null:await rides.View(t,u.Id())});});
+        m.MapGet("/history",async(int? page,ClaimsPrincipal u,RideDb db)=>await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id where t.CustomerId==u.Id()||t.RiderId==u.Id() orderby t.Created descending select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType,q.RentalHours}).Skip(Math.Clamp(page??0,0,10000)*30).Take(30).ToListAsync());
+        m.MapGet("/trips/{id:guid}",async(Guid id,ClaimsPrincipal u,Rides rides,RideDb db)=>{var t=await Owned(id,u,db);return await rides.View(t,u.Id());});
+        m.MapPost("/trips/{id:guid}",(Guid id,TripCommand req,ClaimsPrincipal u,Rides rides)=>rides.Command(u.Id(),id,req));
+        m.MapPost("/trips/{id:guid}/support",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{await Owned(id,u,db);var s=new Ticket{TripId=id,AccountId=u.Id(),Message=Rules.Required(req.Message,1200),Created=DateTime.UtcNow};db.Add(s);return new{s.Id,s.Status};});
+        m.MapGet("/support",async(ClaimsPrincipal u,RideDb db)=>await db.Set<Ticket>().Where(t=>t.AccountId==u.Id()).OrderByDescending(x=>x.Created).Take(50).Select(t=>new{t.Id,t.Message,t.Status,notes=db.Set<TicketNote>().Where(x=>x.TicketId==t.Id).OrderBy(x=>x.Created).Select(x=>x.Message).ToList()}).ToListAsync());
+        c.MapPost("/trips/{id:guid}/rating",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{var t=await Owned(id,u,db);await ServiceControls.Require(db,"Ratings");if(t.State!="Completed"||req.Stars is <1 or >5||(req.Message?.Length??0)>500)throw new RuleError("Invalid rating.",400);var row=await db.Set<Rating>().SingleOrDefaultAsync(x=>x.TripId==id);if(row==null){row=new Rating{TripId=id};db.Add(row);}row.Stars=req.Stars;row.Comment=req.Message??"";return Results.NoContent();});
+        p.MapPost("/location",async(PositionInput req,ClaimsPrincipal u,Rides rides)=>{await rides.Location(u.Id(),req);return Results.NoContent();});
+        p.MapPost("/online",async(Toggle req,ClaimsPrincipal u,Rides rides)=>{await rides.Online(u.Id(),req.Online);return Results.NoContent();});
+        p.MapGet("/offers",async(ClaimsPrincipal u,RideDb db,PickupRoute approach)=>{
+            var rows=await (from o in db.Set<Offer>() join t in db.Set<Trip>() on o.TripId equals t.Id join q in db.Set<Quote>() on t.QuoteId equals q.Id
+            where o.RiderId==u.Id()&&(o.State=="Pending"||o.State=="Proposed")&&t.State=="Searching"&&o.Expires>DateTime.UtcNow orderby o.Expires
+            select new{o.Id,o.TripId,o.State,t.CustomerChooses,o.Expires,o.PickupKm,quote=q}).Take(30).ToListAsync();
+            var result=new List<object>();
+            if(rows.Count==0)return result;
+            var zones=await MapZones.Active(db);
+            var position=await db.Set<Position>().AsNoTracking().SingleOrDefaultAsync(p=>p.RiderId==u.Id());
+            foreach(var row in rows){
+                var q=row.quote;
+                if(position==null || !MapZones.CanOffer(zones,q,position))continue;
+                var route=await approach.For(u.Id(),q);
+                if(row.Expires>DateTime.UtcNow)result.Add(new{row.Id,row.TripId,row.State,row.CustomerChooses,row.Expires,row.PickupKm,serverTime=DateTime.UtcNow,approach=route,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Fare,q.Commission,q.Metres,q.Seconds,q.Provider});
+            }
+            return result;
+        });
+        c.MapGet("/trips/{id:guid}/photo/{photo:guid}",async(Guid id,Guid photo,ClaimsPrincipal u,RideDb db)=>{
+            var trip=await Owned(id,u,db);
+            if(!Rules.Assigned(trip.State)||trip.RiderId==null)return Results.NotFound();
+            var d=await db.Set<Document>().SingleOrDefaultAsync(x=>x.Id==photo&&x.RiderId==trip.RiderId&&x.Kind=="photo"&&x.Status=="Approved");
+            if(d==null)return Results.NotFound();
+            var bytes=await File.ReadAllBytesAsync(Path.Combine(root,"documents",d.FileKey));
+            return Results.Ok(new{image=Convert.ToBase64String(bytes)});
+        });
+        p.MapPost("/offers/{id:guid}",async(Guid id,Answer req,ClaimsPrincipal u,Rides rides,RideDb db)=>{
+            var t=await rides.Respond(u.Id(),id,req.Accept);var offer=await db.Set<Offer>().FindAsync(id);
+            return new{t.Id,t.State,t.CustomerChooses,offerState=offer?.State};
+        });
+        p.MapGet("/earnings",async(ClaimsPrincipal u,RideDb db)=>{
+            var id=u.Id();var rows=db.Set<Cash>().Where(x=>x.RiderId==id);var midnight=DateTime.UtcNow.AddHours(5).Date.AddHours(-5);
+            long held=await rows.SumAsync(x=>x.Corrected??(long?)x.Collected)??0,commission=await rows.SumAsync(x=>(long?)x.Commission)??0,paid=await db.Set<Settlement>().Where(x=>x.RiderId==id).SumAsync(x=>(long?)x.Amount)??0;
+            long goodsCollected=await ParcelFlow.Collections(db,id).SumAsync(x=>x.CollectedPaisa)??0;
+            var charges=db.Set<CompanyCharge>().Where(x=>x.RiderId==id);
+            long companyNet=await charges.SumAsync(x=>(long?)(x.Amount-x.Commission))??0;
+            long todayCompany=await charges.Where(x=>x.Created>=midnight).SumAsync(x=>(long?)(x.Amount-x.Commission))??0;
+            long todayCash=await rows.Where(x=>x.Created>=midnight).SumAsync(x=>(long?)((x.Corrected??x.Collected)-x.Commission))??0;
+            var credits=db.Set<WalletEntry>().Where(x=>x.AccountId==id && x.State=="Posted" && (x.Kind=="Earning" || x.Kind=="Bonus"));
+            long walletEarnings=await credits.SumAsync(x=>x.Amount);
+            long todayWallet=await credits.Where(x=>x.Created>=midnight).SumAsync(x=>x.Amount);
+            return new{held,commission,goodsCollected,companyNet,walletEarnings,settled=paid,due=commission-paid,
+                net=held-commission+companyNet+walletEarnings,todayNet=todayCash+todayCompany+todayWallet,
+                settlements=await db.Set<Settlement>().Where(x=>x.RiderId==id).OrderByDescending(x=>x.Created).Take(30).Select(x=>new{x.Amount,x.Created,x.Reason}).ToListAsync()};});
+        p.MapPost("/documents/{kind}",async(string kind,HttpRequest request,ClaimsPrincipal u,RideDb db)=>{
+            if(kind is not ("identity" or "licence" or "bike" or "photo"))throw new RuleError("Unknown document.",400);
+            if(request.ContentLength is null or <12 or >5_000_000)throw new RuleError("Select a JPEG or PNG up to 5 MB.",400);
+            var d=new Document{RiderId=u.Id(),Kind=kind,FileKey=Guid.NewGuid().ToString("N"),ContentType="image/jpeg",Created=DateTime.UtcNow};
+            var dir=Directory.CreateDirectory(Path.Combine(root,"documents"));
+            await PrivateImages.Store(request.Body,Path.Combine(dir.FullName,d.FileKey),kind=="photo",request.HttpContext.RequestAborted);
+            db.Add(d);
+            var rider=await db.Set<Rider>().SingleAsync(x=>x.AccountId==u.Id());rider.Approved=false;rider.Online=false;rider.Review="Pending";return new{d.Id,d.Status};});
+    }
+    static async Task<Trip> Owned(Guid id,ClaimsPrincipal u,RideDb db)=>await db.Set<Trip>().SingleOrDefaultAsync(x=>x.Id==id&&(x.CustomerId==u.Id()||x.RiderId==u.Id()))??throw new RuleError("Trip unavailable.",404);
+}

@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
+
+namespace QuettaRide;
+
+public static partial class AdminEndpoints
+{
+    const string Brand = "<span class=brand><img src=/ops-mark.svg width=44 height=44 alt=''><span>Quetta Ride<small>Operations</small></span></span>";
+
+    static IResult DocumentPage(string title, string page, int status = 200) =>
+        Results.Content($"""
+            <!doctype html><html lang="en"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123c34">
+            <title>{E(title)} · Quetta Ride</title><link rel="icon" type="image/svg+xml" href="/ops-mark.svg">
+            <link rel="stylesheet" href="/ops.css"></head><body><a class="skip" href="#content">Skip to content</a>{page}</body></html>
+            """, "text/html; charset=utf-8", statusCode: status);
+
+    static IResult LoginPage(HttpContext ctx, IAntiforgery af, bool requiresCode, string user = "", string error = "")
+    {
+        var form = Input("user","Username",value:user,attributes:"autocomplete=username autocapitalize=none spellcheck=false") +
+            Input("password","Password","password",attributes:"autocomplete=current-password") +
+            $"<label>Authenticator code<input name=code inputmode=numeric autocomplete=one-time-code aria-describedby=code-help {(requiresCode ? "required" : "")}></label>" +
+            $"<p class=field-hint id=code-help>{(requiresCode ? "Enter the code from your authenticator app." : "Leave blank unless your account uses an authenticator.")}</p>";
+        var alert = error == "" ? "" : $"<p class=notice role=alert>{E(error)}</p>";
+        return DocumentPage("Sign in",$"""
+            <main id="content" class="login">
+              <div class="login-card">
+                <aside class="login-art" aria-label="Quetta Ride operations">
+                  {Brand}
+                  <div class="landscape" aria-hidden="true"><div class="sun"></div><div class="range far"></div><div class="range middle"></div><div class="range near"></div><div class="road"></div></div>
+                </aside>
+                <section class="login-panel">
+                  <div><h1>Staff sign in</h1><p class="lead">Access your Quetta Ride operations account.</p></div>
+                  {alert}{Form("/admin/login",Token(ctx,af),form,"Sign in")}
+                </section>
+              </div>
+            </main>
+            """);
+    }
+
+    static IResult ConsolePage(HttpContext ctx, string title, string description, string body, string action = "", int status = 200)
+    {
+        string path = ctx.Request.Path.Value ?? "/admin";
+        var nav = new StringBuilder();
+        void Link(string href,string label,string symbol)
+        {
+            var selected = path.Equals(href,StringComparison.OrdinalIgnoreCase) || (href!="/admin" && path.StartsWith(href+"/",StringComparison.OrdinalIgnoreCase)) || (href == "/admin/dispatch" && path.StartsWith("/admin/trip/",StringComparison.Ordinal));
+            nav.Append($"<a href='{href}'{(selected ? " aria-current=page" : "")}>{Icon(symbol)}<span>{E(label)}</span></a>");
+        }
+        Link("/admin","Overview","signal");
+        void Section(string label,params string[] permissions)
+        {
+            var modules = StaffAccess.Modules.Where(m=>permissions.Contains(m.Code) && StaffAccess.Has(ctx.User,m.Code)).ToList();
+            if(modules.Count==0) return;
+            nav.Append($"<span class=nav-group>{E(label)}</span>");
+            foreach(var module in modules)
+                Link(module.Url,module.Code=="bookings"?"Dispatch board":module.Label,module.Icon);
+        }
+        Section("Operations","bookings","riders","merchants","orders","commutes","support");
+        Section("Finance","finance","wallet","companies","bonuses","instalments");
+        Section("Configuration","settings","zones","features");
+        if(ctx.User.IsInRole(StaffAccess.Owner))
+        {
+            Link("/admin/access","Administrators","riders");
+            Link("/admin/activity","Staff activity","clock");
+            Link("/admin/operations","Staff & alerts","alerts");
+        }
+        var token = Token(ctx,ctx.RequestServices.GetRequiredService<IAntiforgery>());
+        var user = ctx.User.Identity?.Name ?? "Staff";
+        var role = Setup.Roles.FirstOrDefault(ctx.User.IsInRole) ?? "Staff";
+        role = role switch { StaffAccess.Owner => "Super admin", StaffAccess.Scoped => "Delegated admin", _ => role };
+        var initial = user.Length == 0 ? "Q" : StringInfo.GetNextTextElement(user).ToUpperInvariant();
+        return DocumentPage(title,$"""
+            <div class="shell">
+              <aside class="rail"><a class="brand-home" href="/admin">{Brand}</a>
+                <nav class="navigation" aria-label="Operations">{nav}</nav>
+                <div class="account"><span aria-hidden="true" class="avatar">{E(initial)}</span><div><strong>{E(user)}</strong><small>{E(role)}</small></div>
+                  <form method="post" action="/admin/logout">{token}<button class="signout" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
+                </div>
+              </aside>
+              <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div>{action}</header>{body}</main>
+            </div>
+            """,status);
+    }
+
+    static string Icon(string name)
+    {
+        var strokes = name switch {
+            "dispatch" => "<path d='M3 12 12 3l9 9-9 9z'/><path d='M8 13v-2h7m-3-3 3 3-3 3'/>",
+            "riders" => "<circle cx='9' cy='8' r='3'/><path d='M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5'/>",
+            "support" => "<path d='M21 12a8 8 0 0 1-8 8H9l-5 2 1-5a8 8 0 1 1 16-5z'/><path d='M8.5 10.5h7m-7 4h4'/>",
+            "finance" => "<path d='M5 3h14v18l-3-2-4 2-4-2-3 2z'/><path d='M8.5 8H15m-6.5 4H15'/>",
+            "settings" => "<path d='M3 7h8m5 0h5M3 17h3m5 0h10'/><circle cx='13.5' cy='7' r='2.5'/><circle cx='8.5' cy='17' r='2.5'/>",
+            "alerts" => "<path d='M5 17h14l-2-4V9a5 5 0 0 0-10 0v4zM10 20a2.5 2.5 0 0 0 4 0'/>",
+            "signout" => "<path d='M9 4H4v16h5m5-13 5 5-5 5m-6-5h11'/>",
+            "signal" => "<circle cx='12' cy='12' r='1.5'/><path d='M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13m13-13a9 9 0 0 1 0 13'/>",
+            "search" => "<circle cx='10.5' cy='10.5' r='6.5'/><path d='m16 16 4.5 4.5'/>",
+            "download" => "<path d='M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'/>",
+            "clock" => "<circle cx='12' cy='12' r='8'/><path d='M12 7v5l3 2'/>",
+            _ => ""
+        };
+        return $"<svg aria-hidden='true' focusable='false' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'>{strokes}</svg>";
+    }
+
+    static string Form(string action,string token,string body,string button,string style = "") =>
+        $"<form action='{action}' method=post class='fields {style}'>{token}{body}<button type=submit>{E(button)}</button></form>";
+    static string Input(string name,string label,string type="text",string value="",string attributes="") =>
+        $"<label>{E(label)}<input required type='{type}' name='{name}' value='{E(value)}' {attributes}></label>";
+    static string Select(string name,string label,IEnumerable<string> options,string? current=null) =>
+        $"<label>{E(label)}<select name='{name}'>"+string.Concat(options.Select(o=>$"<option{(current==o?" selected":"")}>{E(o)}</option>"))+"</select></label>";
+    static string Check(string name,string label,bool enabled) =>
+        $"<label class=check><input type=checkbox name='{name}' {(enabled?"checked":"")}>{E(label)}</label>";
+    static string Panel(string heading,string content) =>
+        $"<section class=panel><h2>{E(heading)}</h2>{content}</section>";
+    static string Empty(string title,string detail) =>
+        $"<div class=empty><strong>{E(title)}</strong><p>{E(detail)}</p></div>";
+    static string Badge(string state)
+    {
+        var tone = state switch {
+            "Searching" or "Open" or "Pending" => "gold",
+            "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" => "green",
+            "Assigned" or "Arrived" or "InProgress" => "blue",
+            "Cancelled" or "Suspended" or "Rejected" => "red",
+            _ => "gray"
+        };
+        return $"<span class='badge {tone}'>{E(state)}</span>";
+    }
+    static string Search(string label,string? query,string hint) =>
+        $"<form class=search method=get><label>{E(label)}<span>{Icon("search")}<input type=search name=q value='{E(query)}' placeholder='{E(hint)}'></span></label><button type=submit>Search</button></form>";
+    static string Pager(int page,bool hasMore,string? query)
+    {
+        if(page==0&&!hasMore) return "";
+        var filter=string.IsNullOrEmpty(query)?"":"&amp;q="+E(WebUtility.UrlEncode(query));
+        var prev=page>0?$"<a rel=prev href='?page={page-1}{filter}'>Previous</a>":"";
+        var next=hasMore?$"<a rel=next href='?page={page+1}{filter}'>Next</a>":"";
+        return $"<nav class=pager aria-label=Pagination>{prev}<span>Page {page+1}</span>{next}</nav>";
+    }
+    static bool WantsHtml(HttpContext ctx) =>
+        ctx.Request.GetTypedHeaders().Accept?.Any(a=>string.Equals(a.MediaType.Value,"text/html",StringComparison.OrdinalIgnoreCase)&&a.Quality!=0)==true;
+    static IResult ErrorPage(HttpContext ctx,int status,string message)
+    {
+        var path=ctx.Request.Path.Value??"";
+        var href=path switch {
+            _ when path.StartsWith("/admin/settings/rates/",StringComparison.Ordinal) => "/admin/settings#vehicle-rates",
+            _ when path.StartsWith("/admin/features/",StringComparison.Ordinal) => "/admin/features",
+            _ when path.StartsWith("/admin/access/",StringComparison.Ordinal) => "/admin/access",
+            "/admin/review" => "/admin/riders", "/admin/settle" => "/admin/finance", "/admin/support" => "/admin/support",
+            "/admin/area" or "/admin/fare" or "/admin/staff" => "/admin/settings",
+            "/admin/operations" or "/admin/staff/access" => "/admin/operations",
+            _ when path.StartsWith("/admin/trip/") && Guid.TryParse(path.Split('/').ElementAtOrDefault(3),out var id) && status!=404 => $"/admin/trip/{id}",
+            _ => "/admin"
+        };
+        return ConsolePage(ctx,"Request unavailable",message,$"<a class=action href='{href}'>Return to workspace</a>",status:status);
+    }
+}

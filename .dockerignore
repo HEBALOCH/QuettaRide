@@ -1,0 +1,17 @@
+**
+!global.json
+!Directory.Build.props
+!src/
+!src/QuettaRide.Core/
+!src/QuettaRide.Core/**
+!src/QuettaRide.Api/
+!src/QuettaRide.Api/**
+**/bin/
+**/obj/
+**/.local/
+**/.env*
+**/*.db*
+**/*.pfx
+**/*.pem
+**/appsettings.*.json
+**/Properties/

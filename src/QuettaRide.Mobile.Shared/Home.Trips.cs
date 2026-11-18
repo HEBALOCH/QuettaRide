@@ -1,0 +1,523 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace QuettaRide.Mobile;
+
+public partial class Home
+{
+    int historyPage;
+    string? pendingReceiptId;
+
+    bool PaymentPending(JsonNode ride) => !Partner && ride.Str("state") == "Completed" && ride["cash"] == null &&
+        ride["walletPaid"]?.GetValue<bool>() != true && ride["payment"].Str("method") != "Company";
+
+    async Task RefreshPendingReceipt(string id)
+    {
+        var ride = await api.Call("trips/" + id);
+        if (busy || !visible || screen != "detail" || detailId != id) return;
+        if (refreshError) { Feedback(""); refreshError = false; }
+        if (!PaymentPending(ride)) ShowDetails(id, ride);
+    }
+
+    void RiderHome()
+    {
+        bool online = profile?["online"]?.GetValue<bool>() == true;
+        bool approved = profile?["approved"]?.GetValue<bool>() ?? profile.Str("review").StartsWith("Approved",StringComparison.OrdinalIgnoreCase);
+        PartnerAvailability(online, Stat(L("Availability", "دستیابی"), online ? L("Online", "آن لائن") : L("Offline", "آف لائن")),
+             Caption(string.Join(" · ", new[] { ReviewLabel(profile.Str("review")), profile.Str("plate") }
+                 .Where(value => value.Length > 0))));
+
+        if (online || approved)
+        {
+            Button(online ? L("Go offline", "آف لائن جائیں") : L("Go online", "آن لائن جائیں"), async () =>
+            {
+                if (!online)
+                {
+                    if (DemoGps) await DemoFix();
+                    else await Tracking.Post(await Fix());
+                }
+                await api.Call("partner/online", new { online = !online });
+                Tracking.Set(!online && !DemoGps);
+                await Dashboard();
+            }, secondary: online);
+        }
+        else
+        {
+            Link(L("Rider verification", "رائیڈر کی تصدیق"), L("View your documents and review status", "اپنی دستاویزات اور تصدیق کی کیفیت دیکھیں"), Account);
+        }
+
+        if (!online && info["development"]?.GetValue<bool>() == true)
+            Button(DemoGps ? L("Use device GPS", "فون کا مقام استعمال کریں") : L("Simulate Quetta station GPS", "کوئٹہ اسٹیشن کا آزمائشی مقام"), async () =>
+            {
+                Preferences.Set("simulate.gps", !DemoGps);
+                await Dashboard();
+            }, secondary: true);
+        if (DemoGps)
+            Notice(L("Using the test location at Quetta Station.", "کوئٹہ اسٹیشن کا آزمائشی مقام استعمال ہو رہا ہے۔"));
+
+        if (online || offers.AsArray().Count > 0)
+        {
+            Section(L("Ride requests", "سواری کی درخواستیں"));
+            if (offers.AsArray().Count == 0)
+                Notice(L("Waiting for nearby requests", "قریبی درخواستوں کا انتظار ہے"));
+            foreach (var offer in offers.AsArray().OfType<JsonNode>())
+                ShowOffer(offer);
+        }
+        Link(L("Scheduled pickups","مقررہ روانگیاں"),L("Your departures and passenger manifests","اپنی روانگیاں اور مسافروں کی فہرست دیکھیں"),()=>CommuteHome());
+        Link(L("Earnings & settlements", "آمدنی اور ادائیگیاں"),
+            L("Cash, commission and payment history", "نقد رقم، کمیشن اور ادائیگیوں کا ریکارڈ"), Earnings);
+        Link(L("Partner onboarding", "پارٹنر کی تربیت"), L("Lessons and knowledge check", "اسباق اور سوالات"), () => Training());
+    }
+
+    void ShowOffer(JsonNode offer)
+    {
+        Route(offer);
+        Approach(offer);
+        var remaining = DateTimeOffset.Parse(offer.Str("expires")) - DateTimeOffset.Parse(offer.Str("serverTime"));
+        var seconds = Math.Max(0, (int)remaining.TotalSeconds);
+        var net = (offer.Num("fare") - offer.Num("commission")) / 100;
+        Card(Stat(L("Offer expires in", "پیشکش کی باقی مدت"), seconds + L(" sec", " سیکنڈ")),
+             Stat(L("Distance to pickup", "روانگی تک فاصلہ"), $"{offer.Num("pickupKm"):0.0}" + L(" km", " کلومیٹر")),
+             Stat(L("Commission", "کمیشن"), offer.Money("commission")),
+             Stat(L("Your net fare", "آپ کا خالص کرایہ"), $"PKR {net:0.##}"));
+        async Task Respond(bool accept)
+        {
+            await api.Call("partner/offers/" + offer.Str("id"), new { accept });
+            await Dashboard();
+        }
+        if (CustomerSelects(offer))
+        {
+            if (offer.Str("state") == "Proposed")
+            {
+                Notice(L("Response sent. Waiting for the customer to choose a rider.",
+                    "جواب بھیج دیا گیا ہے۔ مسافر کے رائیڈر منتخب کرنے کا انتظار ہے۔"));
+                Button(L("Withdraw my response", "اپنا جواب واپس لیں"), () => Respond(false), secondary: true);
+            }
+            else
+            {
+                Button(L("Offer this ride", "یہ سفر پیش کریں"), () => Respond(true));
+                Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true);
+            }
+        }
+        else
+        {
+            Button(L("Accept offer", "پیشکش قبول کریں"), () => Respond(true));
+            Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true);
+        }
+    }
+
+    async Task Earnings()
+    {
+        var figures = await api.Call("partner/earnings");
+        Start("earnings", L("Earnings", "آمدنی"));
+        Card(Stat(L("Today’s net", "آج کی خالص آمدنی"), figures.Money("todayNet")),
+             Stat(L("Total net", "کل خالص آمدنی"), figures.Money("net")));
+        Section(L("Cash & commission", "نقد رقم اور کمیشن"));
+        Card(Stat(L("Cash collected", "وصول شدہ نقد رقم"), figures.Money("held")),
+             Stat(L("Commission charged", "کل کمیشن"), figures.Money("commission")),
+             Stat(L("Commission settled", "ادا شدہ کمیشن"), figures.Money("settled")),
+             Stat(L("Commission due", "واجب الادا کمیشن"), figures.Money("due")));
+        Section(L("Settlements", "ادائیگیاں"));
+        var settlements = figures["settlements"]!.AsArray();
+        Link(L("Weekly ride bonus", "ہفتہ وار سفری بونس"),L("Progress and wallet credits", "پیش رفت اور والٹ میں ادائیگی"),BonusProgress);
+        if (figures.Num("companyNet") > 0)
+            Card(Stat(L("Company trip earnings", "کمپنی کے سفر کی آمدنی"), figures.Money("companyNet")));
+        if (figures.Num("walletEarnings") > 0)
+            Card(Stat(L("Earnings credited to wallet", "والیٹ میں جمع آمدنی"), figures.Money("walletEarnings")));
+        if (figures.Num("goodsCollected") > 0)
+            Card(Stat(L("Goods cash collected for senders", "بھیجنے والوں کے لیے وصول شدہ رقم"), figures.Money("goodsCollected")));
+        if (settlements.Count == 0) Notice(L("No settlements yet", "ابھی کوئی ادائیگی نہیں ہوئی"));
+        foreach (var row in settlements)
+            Card(Stat(TripDate(row.Str("created")), row.Money("amount")), Caption(row.Str("reason")));
+        Back();
+    }
+
+    async Task DemoFix()
+    {
+#if PARTNER
+        await Tracking.Post(new Location(30.1943,67.0000){Accuracy=6,Timestamp=DateTimeOffset.UtcNow});
+#else
+        await api.Call("partner/location", new { lat = 30.1943, lng = 67.0000, accuracy = 6, observed = DateTime.UtcNow });
+#endif
+        lastDemoFix = DateTime.UtcNow;
+    }
+
+    void Approach(JsonNode item)
+    {
+        var route = item["approach"];
+        var estimateText = route == null ? L("ETA unavailable", "وقت دستیاب نہیں") :
+            Math.Max(1, Math.Ceiling(route.Num("seconds") / 60)) + L(" min", " منٹ") + " · " +
+            $"{route.Num("metres") / 1000:0.0}" + L(" km", " کلومیٹر");
+        Card(Stat(L("To pickup", "روانگی تک"), estimateText));
+    }
+
+    void TripCard(JsonNode ride)
+    {
+        var quote = ride["quote"]!;
+        var id = ride.Str("id");
+        var state = ride.Str("state");
+        TripProgress(id, state);
+        if (ChoosingRider(ride) && screen == "home" && riderResponses != null)
+            ShowRiderResponses(ride, riderResponses);
+        else
+        {
+            if (ChoosingRider(ride)) Link(L("View rider responses", "رائیڈرز کے جواب دیکھیں"), "", () => Dashboard());
+            if (!Partner && CustomerSelects(ride) && state == "NoRiderFound") SearchEnded(ride);
+            Route(quote);
+        }
+        if (state is "Assigned" or "Arrived" or "InProgress")
+        {
+            ShowTripMap(quote, ride["position"], id);
+        }
+        if (state != "Completed" && ride["payment"].Str("method") == "Company")
+            Card(Stat(L("Fare billed to", "کرایہ ادا کرے گا"), ride["payment"].Str("companyName")));
+        if (ride["parcel"] is JsonNode parcel) ParcelDetails(ride, parcel);
+        if (quote.Str("serviceType") == "Shop")
+            Link(L("Order items", "آرڈر کی اشیاء"), quote.Str("pickup"), () => OrderContents(id));
+        if (ride["sharingAvailable"]?.GetValue<bool>()==true)
+        {
+            Link(L("Share trip", "سفر شیئر کریں"),
+                L("Share the trip status and approximate rider location for up to two hours.", "دو گھنٹے تک سفر کی حالت اور رائیڈر کا تخمینی مقام شیئر کریں۔"), async () =>
+                {
+                    var link=await api.Call("customer/trips/"+id+"/sharing",new {});
+                    await Share.Default.RequestAsync(new ShareTextRequest { Title=L("Quetta Ride trip", "کوئٹہ رائیڈ کا سفر"), Uri=link.Str("url") });
+                });
+            Button(L("Stop trip sharing", "سفر شیئر کرنا بند کریں"), async () =>
+            {
+                await api.Call("customer/trips/"+id+"/sharing/stop",new {});
+                Feedback(L("Trip sharing stopped.", "سفر شیئر کرنا بند کر دیا گیا۔"));
+            },secondary:true);
+        }
+        if (state == "Assigned") Approach(ride);
+        if (ride.Str("note").Length > 0)
+            Card(Stat(L("Pickup note", "روانگی کی ہدایت"), ride.Str("note")));
+
+        if (!Partner && state is "Assigned" or "Arrived")
+        {
+            if (ride.Str("pin").Length > 0)
+                Card(Stat(L("Trip start PIN", "سفر کا پن"), ride.Str("pin")),
+                     Caption(L("Give this PIN to your rider at pickup.", "روانگی کے مقام پر یہ پن اپنے رائیڈر کو دیں۔")));
+            Button(L("Reset PIN", "نیا پن"), () => UpdateTrip(id, "reset-pin"), secondary: true);
+        }
+
+        if (Partner && state is "Assigned" or "Arrived" or "InProgress")
+        {
+            Section(L("Trip controls", "سفر کے اقدامات"));
+            if (state == "Assigned")
+                Button(L("I have arrived", "میں پہنچ گیا"), () => UpdateTrip(id, "arrive"));
+            if (state == "Arrived")
+            {
+                if (pinTrip != id) { pinTrip = id; enteredPin = ""; }
+                var pin = Field(L("Customer PIN", "مسافر کا پن"), enteredPin ?? "", Keyboard.Numeric);
+                pin.FlowDirection = FlowDirection.LeftToRight;
+                pin.MaxLength = 4;
+                pin.TextChanged += (_, e) => enteredPin = e.NewTextValue;
+                Button(L("Start trip", "سفر شروع کریں"), async () =>
+                {
+                    if (pin.Text is not { Length: 4 })
+                    {
+                        Feedback(L("Enter the four-digit PIN from your customer.", "مسافر کا چار ہندسوں والا پن درج کریں۔"), true);
+                        pin.Focus();
+                        return;
+                    }
+                    await UpdateTrip(id, "start", pin: pin.Text);
+                });
+            }
+            if (state == "InProgress" && ride["parcel"] is JsonNode delivery)
+                DeliveryControls(id, delivery);
+            else if (state == "InProgress")
+                Button(L("Complete trip", "سفر مکمل کریں"), () => UpdateTrip(id, "complete"));
+            bool drop = state == "InProgress";
+            Link(L("Open navigation", "راستہ دیکھیں"), drop ? quote.Str("destination") : quote.Str("pickup"),
+                 () => Microsoft.Maui.ApplicationModel.Map.OpenAsync(quote.Num(drop ? "dropLat" : "pickLat"),
+                     quote.Num(drop ? "dropLng" : "pickLng"), new MapLaunchOptions { NavigationMode = NavigationMode.Driving }));
+        }
+
+        if (ride.Str("partner").Length > 0 && !Partner)
+        {
+            Section(L("Your rider", "آپ کا رائیڈر"));
+            var identity = Stat(ride.Str("partner"), ride.Str("plate"));
+            if (photoKey == ride.Str("photo") && portrait is { Length: > 0 } bytes)
+            {
+                var photo = new Image { Source = ImageSource.FromStream(() => new MemoryStream(bytes)),
+                    Aspect = Aspect.AspectFill, HeightRequest = 68, WidthRequest = 68, HorizontalOptions = LayoutOptions.Start };
+                SemanticProperties.SetDescription(photo, L("Assigned rider photo", "رائیڈر کی تصویر"));
+                Card(photo, identity);
+            }
+            else Card(identity);
+        }
+        if (ride["position"] is JsonNode position)
+        {
+            var freshness = position["stale"]?.GetValue<bool>() == true ? L("Last known location", "آخری معلوم مقام") : L("Rider location", "رائیڈر کا مقام");
+            Link(L("View rider on map", "نقشے پر رائیڈر دیکھیں"), freshness + $" · {position.Num("lat"):F5}, {position.Num("lng"):F5}",
+                 () => Microsoft.Maui.ApplicationModel.Map.OpenAsync(position.Num("lat"), position.Num("lng"), new MapLaunchOptions { Name = ride.Str("partner") }));
+        }
+        if (ride.Str("contact").Length > 0)
+            Link(Partner ? L("Call customer", "مسافر کو کال کریں") : L("Call rider", "رائیڈر کو کال کریں"),
+                L("Calling shares your phone number", "کال کرنے سے آپ کا نمبر ظاہر ہوگا"), () => Dial(ride.Str("contact")));
+
+        if (state == "Completed") Receipt(ride);
+        Button(L("Report a safety incident","حفاظتی واقعہ رپورٹ کریں"), () => TripIncidents(id), secondary: true);
+        Section(L("Trip help", "سفر میں مدد"));
+        Button(L("Report a trip issue", "سفر کا مسئلہ رپورٹ کریں"), async () =>
+        {
+            var message = await DisplayPromptAsync(L("Report a trip issue", "سفر کا مسئلہ رپورٹ کریں"),
+                L("Describe the issue", "مسئلہ بیان کریں"), L("Send", "بھیجیں"), L("Back", "واپس"), maxLength: 1200);
+            if (string.IsNullOrWhiteSpace(message)) return;
+            await api.Call("trips/" + id + "/support", new { message });
+            Feedback(L("Support case opened", "درخواست درج ہوگئی"));
+        }, secondary: true);
+        if (state is "Searching" or "Assigned" or "Arrived")
+            Danger(L("Cancel ride", "سواری منسوخ کریں"), async () =>
+            {
+                var reason = await DisplayPromptAsync(L("Cancel ride", "سواری منسوخ کریں"), L("Reason", "وجہ"),
+                    L("Cancel ride", "سواری منسوخ کریں"), L("Keep ride", "سفر جاری رکھیں"), maxLength: 200);
+                if (!string.IsNullOrWhiteSpace(reason)) await UpdateTrip(id, "cancel", reason: reason);
+            });
+    }
+
+    async Task UpdateTrip(string id, string action, string? pin = null, long? amount = null, string? reason = null)
+    {
+        await api.Call("trips/" + id, new { action, pin, amount, reason, operation = id + "-cash" });
+        if (action is "complete" or "cash") await Details(id);
+        else await Dashboard();
+    }
+
+    void Receipt(JsonNode ride)
+    {
+        var id = ride.Str("id");
+        if (ride["customerChooses"]?.GetValue<bool>() == true) FareDetails(ride["quote"]);
+        if (ride["parcel"] != null)
+            Notice(L("Record only the delivery fare below. Goods cash is recorded at handover.",
+                "یہاں صرف ڈیلیوری کا کرایہ درج کریں۔ سامان کی رقم حوالگی پر درج ہوتی ہے۔"));
+        Section(L("Payment", "ادائیگی"));
+        if (ride["payment"].Str("method") == "Company")
+            CompanyReceipt(ride["payment"]);
+        else if (ride["walletPaid"]?.GetValue<bool>() == true)
+            Card(Stat(L("Paid by wallet", "والیٹ سے ادا شدہ"),ride["quote"].Money("fare")));
+        else if (ride["cash"] is JsonNode cash)
+            Card(Stat(L("Cash collected", "وصول شدہ نقدی"), cash.Money("collected")), Caption(TripDate(cash.Str("created"))));
+        else if (Partner && ride["customerChooses"]?.GetValue<bool>() == true)
+            Button(L("Confirm cash received", "نقد وصولی کی تصدیق کریں") + " · " + ride["quote"].Money("fare"),
+                () => UpdateTrip(id, "cash", amount: (long)ride["quote"].Num("fare")));
+        else if (Partner)
+        {
+            var amount = Field(L("Cash received (PKR)", "وصول شدہ رقم (روپے)"),
+                (ride["quote"].Num("fare") / 100).ToString("0.##"), Keyboard.Numeric);
+            Button(L("Record cash", "نقدی درج کریں"), async () =>
+            {
+                if (!decimal.TryParse(amount.Text, NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out decimal rupees)
+                    || rupees < 0 || rupees > 100_000 || decimal.Round(rupees, 2) != rupees)
+                {
+                    Feedback(L("Enter a cash amount from PKR 0 to 100,000, with up to two decimal places.",
+                        "صفر سے ایک لاکھ روپے تک رقم درج کریں۔ اعشاریہ کے بعد دو ہندسے درج کیے جا سکتے ہیں۔"), true);
+                    amount.Focus();
+                    return;
+                }
+                await UpdateTrip(id, "cash", amount: (long)(rupees * 100));
+            });
+        }
+        else
+        {
+            Button(L("Pay fare from wallet", "والیٹ سے کرایہ ادا کریں"), async () =>
+            {
+                if (!await DisplayAlertAsync(L("Pay fare", "کرایہ ادا کریں"),ride["quote"].Money("fare"),
+                    L("Pay", "ادا کریں"), L("Back", "واپس"))) return;
+                await api.Call("wallet/trips/" + id + "/pay", new { });
+                await Details(id);
+            },secondary:true);
+              Notice(L("Awaiting payment confirmation", "ادائیگی کی تصدیق باقی ہے"));
+        }
+
+        if (!Partner)
+            Button(L("Rate ride", "سفر کی درجہ بندی"), async () =>
+            {
+                var answer = await DisplayActionSheetAsync(L("Rate your ride in stars", "اپنے سفر کو ستارے دیں"),
+                    L("Back", "واپس"), null, "5", "4", "3", "2", "1");
+                if (!int.TryParse(answer, out int stars)) return;
+                await api.Call("customer/trips/" + id + "/rating", new { message = "", stars });
+                Feedback(L("Rating saved", "درجہ بندی محفوظ ہوگئی"));
+            }, secondary: true);
+    }
+
+    string TripDate(string raw)
+    {
+        if (!DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value)) return raw;
+        return value.ToLocalTime().ToString("d MMM yyyy · HH:mm", ur ? CultureInfo.GetCultureInfo("ur-PK") : CultureInfo.GetCultureInfo("en-PK"));
+    }
+
+    Task History() => HistoryPage(screen == "detail" && detailFromHistory ? historyPage : 0);
+
+    async Task HistoryPage(int page)
+    {
+        var rows = (await api.Call("history?page=" + page)).AsArray();
+        if (page > 0 && rows.Count == 0)
+        {
+            Feedback(L("You’ve reached the earliest trip.", "آپ سب سے پرانے سفر تک پہنچ گئے ہیں۔"));
+            return;
+        }
+        historyPage = page;
+        Start("history", L("Trip history", "سفر کی تفصیل"));
+        if (rows.Count == 0) Notice(L("Your trips and cash receipts will appear here.", "آپ کے سفر اور نقد رسیدیں یہاں نظر آئیں گی۔"));
+        foreach (var ride in rows.OfType<JsonNode>())
+        {
+            var route = ride.Str("pickup") + (ur ? " ← " : " → ") + ride.Str("destination");
+            var details = string.Join(" · ", ServiceSummary(ride), State(ride.Str("state")), ride.Money("fare"), TripDate(ride.Str("created")));
+            Link(route, details, () => Details(ride.Str("id")));
+        }
+        if (page > 0) Button(L("Newer trips", "نئے سفر"), () => HistoryPage(page - 1), secondary: true);
+        if (rows.Count == 30) Button(L("Older trips", "پرانے سفر"), () => HistoryPage(page + 1), secondary: true);
+    }
+
+    async Task Details(string id)
+    {
+        var ride = await api.Call("trips/" + id);
+        ShowDetails(id, ride);
+    }
+
+    void ShowDetails(string id, JsonNode ride)
+    {
+        detailFromHistory = screen == "history" || (screen == "detail" && detailFromHistory && detailId == id);
+        detailId = id;
+        pendingReceiptId = PaymentPending(ride) ? id : null;
+        Start("detail", State(ride.Str("state")));
+        TripCard(ride);
+        if (detailFromHistory) Back(History);
+        else Back();
+    }
+
+    string ReviewLabel(string status) => status switch
+    {
+        "Approved" => L("Approved", "منظور شدہ"),
+        "Pending" => L("Pending review", "زیرِ جائزہ"),
+        "Rejected" => L("Rejected", "مسترد"),
+        "Suspended" => L("Suspended", "معطل"),
+        _ => status
+    };
+
+    async Task Account()
+    {
+        profile = await api.Call("me");
+        var cases = (await api.Call("support")).AsArray();
+        Start("profile", L("Account & help", "اکاؤنٹ اور مدد"));
+        Card(Stat(L("Verified mobile number", "تصدیق شدہ موبائل نمبر"), profile.Str("phone")));
+        Link(L("Wallet", "والیٹ"), L("Balance, transfers and payouts", "رقم، منتقلی اور ادائیگیاں"), WalletHome);
+        Section(L("Profile", "پروفائل"));
+        var name = Field(L("Name", "نام"), profile.Str("name"));
+        name.MaxLength = 80;
+        var profileVehicle = profile.Str("vehicleType");
+        if(string.IsNullOrEmpty(profileVehicle))profileVehicle="Bike";
+        if(Partner)
+        {
+            Button? vehicleChoice=null;
+            vehicleChoice=ActionButton(VehicleName(profileVehicle),async ()=>
+            {
+                var selected=await SelectOption(L("Choose your vehicle","اپنی گاڑی منتخب کریں"),["Bike","Rickshaw","Car"],VehicleName);
+                if(selected!=null){profileVehicle=selected;vehicleChoice!.Text=VehicleName(selected);}
+            },true);
+            Section(L("Registered vehicle","رجسٹرڈ گاڑی"));
+            Body.Add(vehicleChoice);
+        }
+        var plate = Partner ? Field(L("Vehicle registration", "گاڑی کا رجسٹریشن نمبر"), profile.Str("plate")) : null;
+        if (plate != null) plate.MaxLength = 24;
+        Button(L("Save profile", "پروفائل محفوظ کریں"), async () =>
+        {
+            await api.Call("me", new { name = name.Text, plate = plate?.Text, vehicleType=Partner?profileVehicle:null });
+            await Account();
+            Feedback(L("Profile saved", "پروفائل محفوظ ہوگئی"));
+        });
+
+        if (Partner)
+        {
+            Section(L("Rider documents", "رائیڈر کی دستاویزات"));
+            var review = Stat(L("Review status", "تصدیق کی کیفیت"), ReviewLabel(profile.Str("review")));
+            if (profile.Str("reason").Length > 0) Card(review, Caption(profile.Str("reason")));
+            else Card(review);
+            Body.Add(Caption(L("Upload a JPEG or PNG up to 5 MB per file.", "ہر فائل ۵ ایم بی تک، جے پیگ یا پی این جی میں جمع کریں۔")));
+            foreach (var (kind, title) in new[] { ("identity", L("Identity document", "شناختی دستاویز")),
+                ("licence", L("Driving licence", "ڈرائیونگ لائسنس")), ("bike", L("Vehicle registration document", "گاڑی کی رجسٹریشن کی دستاویز")),
+                ("photo", L("Rider photo", "رائیڈر کی تصویر")) })
+                Button(L("Upload ", "جمع کریں · ") + title, () => SubmitDocument(kind), secondary: true);
+        }
+        Section(L("Support", "مدد"));
+        if (info.Str("supportPhone").Length > 0)
+            Link(L("Call support", "مدد کے لیے کال کریں"), info.Str("supportHours"), () => Dial(info.Str("supportPhone")));
+        else
+            Body.Add(Caption(L("For help with a ride, open it in Trip history and report an issue. In-app reports are not an emergency service.",
+                "سفر کے متعلق مدد کے لیے سفر کی تفصیل کھول کر مسئلہ رپورٹ کریں۔ ایپ کی رپورٹ ہنگامی سروس نہیں ہے۔")));
+        foreach (var ticket in cases.OfType<JsonNode>())
+        {
+            var status = ticket.Str("status") == "Resolved" ? L("Resolved", "حل شدہ") : L("Open", "کھلی درخواست");
+            var messages = new List<View> { Stat(status, ticket.Str("message")) };
+            foreach (var reply in ticket["notes"]!.AsArray())
+                messages.Add(Caption(L("Support reply · ", "جواب · ") + reply?.ToString()));
+            Card(messages.ToArray());
+        }
+        Section(L("Account access", "اکاؤنٹ تک رسائی"));
+        Button(L("Sign out", "سائن آؤٹ"), async () =>
+        {
+            await api.Call("auth/logout", new { });
+            EndSession();
+        }, secondary: true);
+        Danger(L("Close account", "اکاؤنٹ بند کریں"), CloseAccount);
+    }
+
+    async Task SubmitDocument(string kind)
+    {
+        var file = await FilePicker.PickAsync(new PickOptions { FileTypes = FilePickerFileType.Images });
+        if (file == null) return;
+        await using var stream = await file.OpenReadAsync();
+        using var image = new MemoryStream();
+        var buffer = new byte[32768];
+        int read;
+        while ((read = await stream.ReadAsync(buffer)) > 0)
+        {
+            if (image.Length + read > 5_000_000)
+                throw new Exception(L("Choose a JPEG or PNG up to 5 MB.", "۵ ایم بی تک کی جے پیگ یا پی این جی فائل منتخب کریں۔"));
+            image.Write(buffer, 0, read);
+        }
+        await api.Call("partner/documents/" + kind, file: image.ToArray());
+        await Account();
+        Feedback(L("Document submitted for review", "دستاویز جائزے کے لیے جمع ہوگئی"));
+    }
+
+    static Task Dial(string number)
+    {
+        PhoneDialer.Open(number);
+        return Task.CompletedTask;
+    }
+
+    async Task CloseAccount()
+    {
+        bool confirm = await DisplayAlertAsync(L("Close this account?", "یہ اکاؤنٹ بند کریں؟"),
+            L("Your profile and access will be removed. Trip, support and financial records are retained. Verify your phone to continue.",
+              "آپ کی پروفائل اور رسائی ختم ہو جائے گی۔ سفر، شکایت اور مالی ریکارڈ محفوظ رہیں گے۔ جاری رکھنے کے لیے فون کی تصدیق کریں۔"),
+            L("Send verification code", "تصدیقی کوڈ بھیجیں"), L("Keep account", "اکاؤنٹ برقرار رکھیں"));
+        if (!confirm) return;
+        var challenge = await api.Call("auth/request", new { phone = profile.Str("phone"), role = Partner ? "Partner" : "Customer" });
+        var message = L("Enter the code sent to your number.", "اپنے نمبر پر بھیجا گیا کوڈ درج کریں۔");
+        if (challenge["developmentCode"] != null)
+            message += L(" Development code · ", " آزمائشی کوڈ · ") + challenge.Str("developmentCode");
+        var code = await DisplayPromptAsync(L("Verify closure", "بندش کی تصدیق"), message, L("Close account", "اکاؤنٹ بند کریں"),
+            L("Keep account", "اکاؤنٹ برقرار رکھیں"), keyboard: Keyboard.Numeric, maxLength: 6);
+        if (string.IsNullOrWhiteSpace(code)) return;
+        await api.Call("account/close", new { challenge = challenge.Str("challenge"), code });
+        Preferences.Remove("ride." + profile.Str("phone"));
+        EndSession();
+    }
+
+    void EndSession()
+    {
+        Tracking.Set(false);
+        api.Clear();
+        ClearParcel();
+        phone = note = fingerprint = "";
+        vehicle="Bike";service="Ride";rentalHours=2;nearby=null;ClearParcel();
+        profile = trip = pickup = destination = estimate = null;
+        enteredPin = pinTrip = photoKey = null;
+        portrait = null;
+        offers = new JsonArray();
+        detailFromHistory = false;
+        Login();
+    }
+}

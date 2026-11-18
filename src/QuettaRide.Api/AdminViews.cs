@@ -1,0 +1,216 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace QuettaRide;
+
+public static partial class AdminEndpoints
+{
+    static async Task<IResult> DispatchPage(HttpContext ctx,RideDb db,string? q,int? page)
+    {
+        var index=Math.Clamp(page??0,0,10000);
+        var search=q?.Trim()??"";
+        var query=from t in db.Set<Trip>()
+                  join j in db.Set<Quote>() on t.QuoteId equals j.Id
+                  join a in db.Set<Account>() on t.CustomerId equals a.Id
+                  where search==""||a.Name.Contains(search)||j.Pickup.Contains(search)||j.Destination.Contains(search)||t.State==search
+                  orderby t.Created descending,t.Id
+                  select new{t.Id,t.State,t.Created,j.Pickup,j.Destination,j.Fare,a.Name};
+        var rows=await query.Skip(index*40).Take(41).ToListAsync();
+        var fresh=DateTime.UtcNow.AddSeconds(-90);
+        var online=await (from r in db.Set<Rider>() join p in db.Set<Position>() on r.AccountId equals p.RiderId
+                          where r.Online&&r.Approved&&p.Observed>=fresh select r.Id).CountAsync();
+        var searching=await db.Set<Trip>().CountAsync(t=>t.State=="Searching");
+        var open=await db.Set<Ticket>().CountAsync(t=>t.Status=="Open");
+        static string Stat(string label,int value,string icon,string accent) =>
+            $"<div class='metric {accent}'><dt><span class=metric-icon>{Icon(icon)}</span>{E(label)}</dt><dd>{value:N0}</dd></div>";
+        var stats="<dl class=metrics>"+Stat("Searching for a rider",searching,"dispatch","amber")+
+            Stat("Available GPS signals",online,"signal","mint")+(StaffAccess.Has(ctx.User,"support")?Stat("Open support cases",open,"support","blue"):"")+"</dl>";
+        var list=rows.Count==0
+            ? Empty(search==""?"No bookings yet":"No matching bookings",search==""?"Bookings appear here when customers request a ride.":"Try a different customer, route or status.")
+            : "<div class=table-scroll role=region aria-label=Bookings tabindex=0><table><caption class=sr-only>Bookings, newest first</caption><thead><tr><th scope=col>Route</th><th scope=col>Customer</th><th scope=col>Status</th><th scope=col>Fare</th><th scope=col>Quetta time</th></tr></thead><tbody>"+
+              string.Concat(rows.Take(40).Select(x=>$"<tr><td><a class=route href='/admin/trip/{x.Id}'><span>{E(x.Pickup)}</span><span>{E(x.Destination)}</span></a></td><td>{E(x.Name)}</td><td>{Badge(x.State)}</td><td class=amount>{Rules.Pkr(x.Fare)}</td><td>{Time(x.Created)}</td></tr>"))+"</tbody></table></div>";
+        return ConsolePage(ctx,"Ride operations","Monitor dispatch and open a booking to view its timeline.",
+            stats+Panel("Bookings",Search("Search bookings",search,"Customer, route or status")+list+Pager(index,rows.Count>40,search)));
+    }
+
+    static async Task<IResult> TripPage(Guid id,HttpContext ctx,IAntiforgery af,RideDb db,Rides rides)
+    {
+        var trip=await db.Set<Trip>().FindAsync(id)??throw new RuleError("Trip missing.",404);
+        var quote=(await db.Set<Quote>().FindAsync(trip.QuoteId))!;
+        var events=await db.Set<TripEvent>().Where(x=>x.TripId==id).OrderBy(x=>x.At).ToListAsync();
+        var assigned=trip.RiderId is Guid rider?await db.Set<Account>().FindAsync(rider):null;
+        var selection=trip.CustomerChooses?Fact("Rider selection","Customer chooses"):"";
+        if(assigned!=null)selection+=Fact("Assigned rider",assigned.Name);
+        var token=Token(ctx,af);
+        var route=$"<div class=record-heading><h2 class=route><span>{E(quote.Pickup)}</span><span>{E(quote.Destination)}</span></h2>{Badge(trip.State)}</div>"+
+                  "<dl class=facts>"+Fact("Service",quote.ServiceType)+Fact("Vehicle",quote.VehicleType)+selection+(quote.RentalHours>0?Fact("Rental",quote.RentalHours+" hours at "+Rules.Pkr(quote.HourlyRatePaisa)+" per hour"):"")+Fact("Quoted fare",Rules.Pkr(quote.Fare))+Fact("Routing provider",quote.Provider)+Fact("Requested (Quetta time)",Time(trip.Created))+"</dl>";
+        var timeline=events.Count==0?Empty("No events yet","Ride updates will appear here."):
+            "<ol class=timeline>"+string.Concat(events.Select(x=>$"<li><small>{Time(x.At)}</small><strong>{E(x.Kind)}</strong><p>{E(x.Detail)}</p></li>"))+"</ol>";
+        var body=new StringBuilder("<section class=panel>"+route+"</section>"+Panel("Activity",timeline));
+        if(StaffAccess.Has(ctx.User,"dispatch")&&trip.State is "Searching" or "Assigned" or "Arrived")
+        {
+            var choices=await rides.DispatchChoices(trip);
+            if(choices.Count>0)
+            {
+                var select="<label>Available rider<select name=rider>"+string.Concat(choices.Select(r=>$"<option value='{r.Id}'>{E(r.Name)}</option>"))+"</select></label>";
+                var label=trip.RiderId.HasValue?"Release current rider and send offer":"Send ride offer";
+                body.Append(Panel("Dispatch",Form($"/admin/trip/{id}/offer",token,select+Input("reason","Dispatch reason",attributes:"maxlength=200"),label)));
+            }
+            else body.Append(Panel("Dispatch",Empty("No riders available for an offer","Check again when another eligible rider is available.")));
+            body.Append(Panel("Cancellation",Form($"/admin/trip/{id}/cancel",token,Input("reason","Cancellation reason"),"Cancel ride","danger")));
+        }
+        if(StaffAccess.Has(ctx.User,"finance")&&trip.CompanyId is Guid companyId)
+        {
+            var company=await FindCompany(db,companyId);
+            var charge=await db.Set<CompanyCharge>().FindAsync(trip.Id);
+            body.Append(Panel("Company billing",$"<p><a href='/admin/companies/{companyId}'>{E(company.Name)}</a></p>"+
+                (charge==null?"<p>No posted fare.</p>":"<dl class=facts>"+Fact("Fare invoiced",Rules.Pkr(charge.Amount))+Fact("Partner earnings",Rules.Pkr(charge.Amount-charge.Commission))+"</dl>")));
+        }
+        if(StaffAccess.Has(ctx.User,"finance")&&trip.State=="Completed"&&await db.Set<Cash>().SingleOrDefaultAsync(c=>c.TripId==id) is Cash cash)
+        {
+            var current=cash.Corrected??cash.Collected;
+            body.Append(Panel("Cash collection","<dl class=facts>"+Fact("Reported",Rules.Pkr(cash.Collected))+Fact("Current",Rules.Pkr(current))+"</dl>"+
+                Form($"/admin/trip/{id}/correct",token,Hidden("before",current)+Hidden("operation",Guid.NewGuid())+
+                    Input("after","Corrected collection (paisa)","number",attributes:"min=0 max=10000000")+Input("reason","Reason for correction",attributes:"maxlength=240"),"Record correction")));
+        }
+        return ConsolePage(ctx,"Trip timeline","Ride details and events in Quetta local time.",body.ToString(),"<a class=action href='/admin/dispatch'>All bookings</a>");
+    }
+
+    static string Fact(string name,string value) => $"<div><dt>{E(name)}</dt><dd>{E(value)}</dd></div>";
+
+    static async Task<IResult> RidersPage(HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page)
+    {
+        if(!StaffAccess.Has(ctx.User,"riders")) return Results.Forbid();
+        var index=Math.Clamp(page??0,0,10000);
+        var query=q?.Trim()??"";
+        var riders=await (from r in db.Set<Rider>() join a in db.Set<Account>() on r.AccountId equals a.Id
+                          where query==""||a.Name.Contains(query)||r.Plate.Contains(query)
+                          orderby a.Name,r.AccountId select new{r,a.Name}).Skip(index*30).Take(31).ToListAsync();
+        var token=Token(ctx,af);
+        var body=new StringBuilder(Panel("Find a rider",Search("Name or plate",query,"Rider name or registration")));
+        var riderIds = riders.Take(30).Select(row => row.r.AccountId).ToArray();
+        var training = (await db.Set<TrainingCompletion>().Where(row => riderIds.Contains(row.RiderId))
+            .OrderByDescending(row => row.Version).ToListAsync()).ToLookup(row => row.RiderId);
+        foreach(var x in riders.Take(30))
+        {
+            var docs=await db.Set<Document>().Where(d=>d.RiderId==x.r.AccountId).OrderByDescending(d=>d.Created).Take(12).ToListAsync();
+            var pos=await db.Set<Position>().SingleOrDefaultAsync(p=>p.RiderId==x.r.AccountId);
+            body.Append($"<article class=panel><div class=record-heading><h2>{E(x.Name)}</h2>{Badge(x.r.Review)}</div><dl class=facts>");
+            body.Append(Fact("Vehicle",x.r.VehicleType)+Fact("Registration",string.IsNullOrEmpty(x.r.Plate)?"Not provided":x.r.Plate)+Fact("Availability",x.r.Online?"Online":"Offline")+Fact("Last GPS (Quetta time)",pos==null?"Unavailable":Time(pos.Observed)));
+            body.Append(Fact("Partner training", PartnerTraining.Review(training[x.r.AccountId].FirstOrDefault())) + "</dl>");
+            if(docs.Count>0) body.Append("<ul class=documents>"+string.Concat(docs.Select(d=>$"<li><a href='/admin/doc/{d.Id}'>{E(d.Kind)} <small>{E(d.Status)}</small></a></li>"))+"</ul>");
+            else body.Append("<p class=muted>No documents submitted.</p>");
+            body.Append(Form("/admin/review",token,Hidden("id",x.r.AccountId)+Select("decision","Review decision",["Approve","Reject","Suspend"])+Input("reason","Review reason",attributes:"maxlength=240"),"Save review")+"</article>");
+        }
+        if(riders.Count==0) body.Append(Empty("No riders found",query==""?"Registered riders appear here.":"Try a different name or plate."));
+        return ConsolePage(ctx,"Rider review","Review rider documents, registration and eligibility.",body+Pager(index,riders.Count>30,query));
+    }
+
+    static async Task<IResult> SupportPage(HttpContext ctx,IAntiforgery af,RideDb db)
+    {
+        if(!StaffAccess.Has(ctx.User,"support")) return Results.Forbid();
+        var cases=await db.Set<Ticket>().OrderByDescending(x=>x.Created).Take(80).ToListAsync();
+        var ids=cases.Select(x=>x.Id).ToList();
+        var notes=(await db.Set<TicketNote>().Where(n=>ids.Contains(n.TicketId)).OrderBy(n=>n.Created).ToListAsync()).ToLookup(n=>n.TicketId);
+        var incidents=await db.Set<IncidentDetail>().Where(i=>ids.Contains(i.TicketId)).ToDictionaryAsync(i=>i.TicketId);
+        var token=Token(ctx,af);
+        var body=new StringBuilder();
+        foreach(var ticket in cases)
+        {
+            body.Append($"<article class=panel><div class=record-heading><h2>Case {ticket.Id.ToString("N")[..8]}</h2>{Badge(ticket.Status)}</div>"+
+                $"<p class=case-message>{E(ticket.Message)}</p><p class=meta>{Time(ticket.Created)}{(StaffAccess.Has(ctx.User,"bookings")?$" · <a href='/admin/trip/{ticket.TripId}'>Trip timeline</a>":"")}</p>");
+            if(incidents.TryGetValue(ticket.Id,out var incident))body.Append(IncidentReview(incident,token));
+            if(notes.Contains(ticket.Id))
+            {
+                body.Append("<details class=notes><summary>Case notes ("+notes[ticket.Id].Count()+")</summary><ol class=timeline>");
+                foreach(var note in notes[ticket.Id]) body.Append($"<li><small>{Time(note.Created)}</small><strong>{E(note.Actor)}</strong><p>{E(note.Message)}</p></li>");
+                body.Append("</ol></details>");
+            }
+            body.Append(Form("/admin/support",token,Hidden("id",ticket.Id)+"<label>Reply or resolution<textarea name=note rows=2 required maxlength=1200></textarea></label>"+
+                Select("status","Case status",["Open","Resolved"],ticket.Status),"Save case")+"</article>");
+        }
+        if(cases.Count==0) body.Append(Empty("No support cases","Customer and rider cases appear here when submitted."));
+        return ConsolePage(ctx,"Support cases","Review the latest 80 cases, record a reply or resolve an issue.",body.ToString());
+    }
+
+    static async Task<IResult> FinancePage(HttpContext ctx,IAntiforgery af,RideDb db)
+    {
+        if(!StaffAccess.Has(ctx.User,"finance")) return Results.Forbid();
+        var rows=await (from cash in db.Set<Cash>() join rider in db.Set<Account>() on cash.RiderId equals rider.Id
+                        group cash by new{rider.Id,rider.Name} into g orderby g.Key.Name,g.Key.Id
+                        select new{g.Key.Id,g.Key.Name,Held=g.Sum(x=>x.Corrected??x.Collected),Fee=g.Sum(x=>x.Commission),Diff=g.Sum(x=>(x.Corrected??x.Collected)-x.Expected)}).ToListAsync();
+        var token=Token(ctx,af);
+        var body=new StringBuilder();
+        foreach(var row in rows)
+        {
+            var paid=await db.Set<Settlement>().Where(s=>s.RiderId==row.Id).SumAsync(s=>(long?)s.Amount)??0;
+            body.Append(Panel(row.Name,"<dl class=facts>"+Fact("Collected",Rules.Pkr(row.Held))+Fact("Difference",Rules.Pkr(row.Diff))+Fact("Commission due",Rules.Pkr(row.Fee-paid))+"</dl>"+
+                Form("/admin/settle",token,Hidden("rider",row.Id)+Hidden("operation",Guid.NewGuid())+Input("amount","Settled amount (paisa)","number")+Input("reason","Reference or correction reason",attributes:"maxlength=160"),"Record settlement")));
+        }
+        if(rows.Count==0) body.Append(Empty("No fare collections yet","Completed fare collections will appear here by rider."));
+        var goods=await (from parcel in db.Set<Parcel>() join t in db.Set<Trip>() on parcel.TripId equals t.Id
+                         join rider in db.Set<Account>() on t.RiderId equals (Guid?)rider.Id
+                         where parcel.CollectedPaisa>0
+                         group parcel by new{rider.Id,rider.Name} into g orderby g.Key.Name,g.Key.Id
+                         select new{g.Key.Name,Collected=g.Sum(x=>x.CollectedPaisa)??0}).ToListAsync();
+        if(goods.Count>0)
+            body.Append(Panel("Goods cash on delivery","<dl class=facts>"+string.Concat(goods.Select(g=>Fact(g.Name,Rules.Pkr(g.Collected))))+"</dl>"));
+        return ConsolePage(ctx,"Cash & settlement","Reconcile rider collections, differences and outstanding commission.",body.ToString(),
+            $"<a class=action href=/admin/finance.csv>{Icon("download")}Download collection report</a>");
+    }
+
+    static async Task<IResult> SettingsPage(HttpContext ctx,IAntiforgery af,RideDb db,IConfiguration cfg,string? saved)
+    {
+        if(!StaffAccess.Has(ctx.User,"settings")) return Results.Forbid();
+        var token=Token(ctx,af);
+        var area=await db.Set<Area>().FirstAsync();
+        var current=await db.Set<Policy>().OrderByDescending(p=>p.Created).FirstAsync();
+        static string N(object n) => Convert.ToString(n,CultureInfo.InvariantCulture)??"";
+        var fare=Panel("Fare policy","<p class=section-hint>Publishing these values creates a new fare version. One rupee is 100 paisa.</p>"+
+            Form("/admin/fare",token,Hidden("version",current.Id)+Input("base","Base fare (paisa)","number",N(current.Base),"min=0 max=1000000")+
+                Input("km","Paisa per km","number",N(current.PerKm),"min=0 max=100000")+
+                Input("minute","Paisa per minute","number",N(current.PerMinute),"min=0 max=100000")+
+                Input("round","Round fare up to (paisa)","number",N(current.RoundTo),"min=1 max=100000")+
+                Input("min","Minimum fare (paisa)","number",N(current.Minimum),"min=0 max=1000000")+
+                Input("bps","Commission (basis points)","number",N(current.CommissionBps),"min=0 max=10000"),"Publish fare policy"));
+        var boundary=Panel("Service area",Form("/admin/area",token,Input("lat","Centre latitude","number",N(area.Lat),"min=-90 max=90 step=any")+
+            Input("lng","Centre longitude","number",N(area.Lng),"min=-180 max=180 step=any")+
+            Input("radius","Radius (km)","number",N(area.RadiusKm),"max=100 step=any")+
+            Check("enabled","Service area enabled",area.Enabled),"Save boundary"));
+        var staff=Panel("Create staff account",Form("/admin/staff",token,Input("name","Username",attributes:"autocomplete=off maxlength=80")+
+            Input("password","Initial password","password",attributes:"autocomplete=new-password minlength=12")+
+            Select("role","Staff role",["Support","Finance","Dispatcher"]),"Create account"));
+        var vehicleRates=await VehicleRatePanel(db,cfg,token);
+        var notice=ServicePricing.Vehicles.Contains(saved)
+            ? $"<p class=feedback role=status>{E(saved)} rates published. New quotes use these rates.</p>" : "";
+        return ConsolePage(ctx,"Fares and coverage","Set prices for new bookings and manage the Quetta service area.",notice+fare+vehicleRates+boundary+(ctx.User.IsInRole(StaffAccess.Owner)?staff:""));
+    }
+
+    static async Task<IResult> StaffPage(HttpContext ctx,IAntiforgery af,RideDb db,UserManager<IdentityUser> users,IConfiguration cfg,int? page)
+    {
+        if(!ctx.User.IsInRole("Administrator")) return Results.Forbid();
+        var token=Token(ctx,af);
+        var prefs=await db.Set<OperationsPreferences>().FindAsync(1);
+        var body=new StringBuilder(Panel("Support contact & alerts",Form("/admin/operations",token,
+            "<label>Verified support phone<input type=tel name=phone value='"+E(prefs?.SupportPhone??cfg["Support:Phone"])+"' placeholder='+92…'></label>"+
+            "<label>Staffed hours (Quetta)<input name=hours maxlength=160 value='"+E(prefs?.SupportHours??cfg["Support:Hours"])+"'></label>"+
+            Check("push","Send Android push alerts",prefs?.PushEnabled!=false),"Save contact and alerts")));
+        var index=Math.Clamp(page??0,0,10000);
+        var admins=(await users.GetUsersInRoleAsync("Administrator")).Select(u=>u.Id).ToList();
+        admins.AddRange((await users.GetUsersInRoleAsync(StaffAccess.Scoped)).Select(u=>u.Id));
+        var staff=await users.Users.Where(u=>!admins.Contains(u.Id)).OrderBy(u=>u.UserName).ThenBy(u=>u.Id).Skip(index*30).Take(31).ToListAsync();
+        foreach(var user in staff.Take(30))
+        {
+            var roles=await users.GetRolesAsync(user);
+            var enabled=!await users.IsLockedOutAsync(user);
+            body.Append(Panel(user.UserName??"Staff",Form("/admin/staff/access",token,Hidden("id",user.Id)+
+                Select("role","Role",Setup.Roles.Where(r=>r!="Administrator" && r!=StaffAccess.Scoped),roles.FirstOrDefault())+Check("enabled","Account enabled",enabled)+
+                Input("reason","Change reason",attributes:"maxlength=180"),"Update access")));
+        }
+        if(staff.Count==0) body.Append(Empty("No staff accounts on this page","Manage non-administrator accounts here after creating them in Settings."));
+        return ConsolePage(ctx,"Staff access & notifications","Manage support availability, push alerts and staff access.",body+Pager(index,staff.Count>30,null));
+    }
+}

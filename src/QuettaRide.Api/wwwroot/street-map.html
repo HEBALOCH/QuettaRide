@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quetta Ride map</title>
+<style>
+*{box-sizing:border-box}html,body,#map{height:100%;margin:0;overflow:hidden}body,button{font:15px system-ui,sans-serif}
+#map{position:relative;background:#e7edeb;touch-action:none;user-select:none}#tiles img{position:absolute;width:256px;height:256px;pointer-events:none}
+.marker{position:absolute;transform:translate(-50%,-100%);padding:3px 7px;border:2px solid white;border-radius:12px 12px 12px 2px;background:#00695c;color:white;font-weight:650;white-space:nowrap;box-shadow:0 1px 4px #0006;pointer-events:none}
+.drop{background:#824012}.rider{background:#234b80}.selected{background:#662f70}
+nav{position:absolute;top:6px;right:6px;display:flex;gap:3px}button{min-width:40px;height:39px;border:1px solid #9bb1aa;border-radius:6px;background:white;color:#174438;font-weight:bold}
+footer,#notice{position:absolute;background:#fffffff2;color:#20342c;font-size:11px;padding:2px 5px}footer{bottom:0;right:0}a{color:inherit}#notice{bottom:18px;left:3px}
+html{color-scheme:light}#map{background-color:#e9eee7;background-image:linear-gradient(#dbe4db 1px,transparent 1px),linear-gradient(90deg,#dbe4db 1px,transparent 1px);background-size:38px 38px}
+#scene,#tiles,#markers,#guide{position:absolute;inset:0;pointer-events:none}#guide{width:100%;height:100%;overflow:visible}
+.marker{padding:0;border:0;box-shadow:none;background:none;transform:none;width:0;height:0}
+.badge{--tint:#17664e;position:absolute;bottom:6px;left:0;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border:2px solid white;border-radius:16px;padding:3px 8px;background:var(--tint);color:white;font:650 12px system-ui;box-shadow:0 2px 5px #18392a45}
+.badge:after{content:"";position:absolute;top:100%;left:50%;margin-left:-5px;border:5px solid transparent;border-top:6px solid var(--tint)}
+.drop .badge{--tint:#95501c}.selected .badge{--tint:#634373}.rider .badge{--tint:#245978}.stale .badge{--tint:#57666b}.zone .badge{--tint:#386a57;border-radius:50%;padding:0;min-width:25px;min-height:25px;justify-content:center;bottom:-12px}.zone .badge:after{display:none}
+.halo{position:absolute;left:-18px;top:-18px;width:36px;height:36px;border:2px solid #1f705b;border-radius:50%;opacity:0}
+nav{gap:0;border:1px solid #9daea3;border-radius:13px;overflow:hidden;box-shadow:0 2px 8px #14352825}nav button{border:0;border-radius:0;height:44px;min-width:44px}nav button+button{border-left:1px solid #d7e0d8}button:focus-visible{outline:2px solid #236b54;outline-offset:-3px}
+#lineKey{position:absolute;left:6px;bottom:3px;padding:3px 6px;border-radius:5px;background:#fffffff0;color:#284b3c;font:11px system-ui}#lineKey:before{content:"";display:inline-block;vertical-align:middle;width:16px;border-top:2px dashed #34745b;margin-inline-end:4px}
+footer{border-radius:5px 0 0 0}#notice{border-radius:6px;bottom:22px;max-width:80%}
+</style>
+<div id="map" role="region" aria-label="Street map" tabindex="0"><div id="scene"><div id="tiles"></div><svg id="boundaries" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg><svg id="guide" aria-hidden="true"><line id="guideLine" stroke="#35755e" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 7"/></svg><div id="markers"></div></div></div>
+<nav><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button></nav>
+<span id="notice" role="status" hidden></span><footer>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></footer>
+<span id="lineKey" hidden></span><script src="map-motion.js"></script><script src="zone-shapes.js"></script>
+<script>
+'use strict';
+const map=document.getElementById('map'), tiles=document.getElementById('tiles'), marks=document.getElementById('markers'), notice=document.getElementById('notice');
+const args=new URLSearchParams(location.hash.slice(1)), ur=args.get('lang')==='ur', tr=(en,urdu)=>ur?urdu:en;
+const plus=document.getElementById('plus'),minus=document.getElementById('minus'),fitButton=document.getElementById('fit');
+fitButton.textContent=tr('Fit','مرکز');plus.ariaLabel=tr('Zoom in','بڑا کریں');minus.ariaLabel=tr('Zoom out','چھوٹا کریں');
+const pins=[], visibleTiles=new Map(), touches=new Map(), limit=(n,a,b)=>Math.max(a,Math.min(b,n));
+let z=14,cx,cy,gesture=null,selected=null;
+function project(lat,lng){const s=Math.sin(limit(lat,-85.0511,85.0511)*Math.PI/180);return [(lng+180)/360,.5-Math.log((1+s)/(1-s))/(4*Math.PI)];}
+const scene=document.querySelector('#scene'), guide=document.querySelector('#guide'), guideLine=document.querySelector('#guideLine'), lineKey=document.querySelector('#lineKey');
+const points={}; let camera=null;
+function land(pin, ripple=false){
+ if(!mapMotion.enabled()||!pin)return;
+ pin.badge.animate([{transform:'translate(-50%,-12px)',opacity:.5},{transform:'translate(-50%,1px)',offset:.76},{transform:'translate(-50%,0)',opacity:1}],{duration:310,easing:'ease-out'});
+ if(ripple)pin.halo.animate([{transform:'scale(.2)',opacity:.75},{transform:'scale(1.45)',opacity:0}],{duration:560,easing:'ease-out'});
+}
+function add(lat,lng,label,kind){if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return;
+ const el=document.createElement('span'),badge=document.createElement('span'),halo=document.createElement('span');
+ el.className='marker '+kind;badge.className='badge';badge.textContent=label;halo.className='halo';el.append(halo,badge);marks.append(el);
+ const pin={xy:project(lat,lng),el,badge,halo};pins.push(pin);return pin;}
+for(const [key,label,kind] of [['pick',tr('Pickup','پک اپ'),''],['drop',tr('Drop-off','منزل'),'drop'],['rider',args.has('stale')?tr('Last rider position','آخری مقام'):tr('Rider','رائیڈر'),'rider']]){
+ const p=mapMotion.point(key);if(p){points[key]=add(p.lat,p.lng,label,kind+(key==='rider'&&args.has('stale')?' stale':''));if(mapMotion.entrance)land(points[key]);}}
+for(const zone of args.getAll('zone').slice(0,100)){const [lat,lng,count]=zone.split(',').map(Number);if(Number.isInteger(count)&&count>0)add(lat,lng,String(count),'zone');}
+const hasGuide=!!(points.pick && points.drop && (points.pick.xy[0]!==points.drop.xy[0] || points.pick.xy[1]!==points.drop.xy[1]));
+guide.style.display=hasGuide?'':'none';lineKey.hidden=!hasGuide;lineKey.textContent=tr('Direct line','براہ راست فاصلہ');
+if(hasGuide && mapMotion.entrance && mapMotion.enabled())guide.animate([{opacity:0},{opacity:1}],{duration:440});
+function glide(change){
+ camera?.cancel();const old={cx,cy,z};change();
+ if(!mapMotion.enabled()||!Number.isFinite(old.cx))return;
+ const scale=2**(old.z-z), dx=(cx-old.cx)*256*2**old.z, dy=(cy-old.cy)*256*2**old.z;
+ const near=scale>=.5&&scale<=2&&Math.hypot(dx,dy)<Math.max(map.clientWidth,map.clientHeight);
+ camera=scene.animate(near?[{transform:`translate(${dx}px,${dy}px) scale(${scale})`},{transform:'none'}]:[{opacity:.6},{opacity:1}],{duration:210,easing:'cubic-bezier(.2,.8,.25,1)'});
+}
+function fit(){const pts=pins.map(p=>p.xy);if(args.has('editor'))for(const p of zoneShapes.fitPoints())pts.push(project(p.lat,p.lng));if(!pts.length)pts.push(project(30.194,67.009));
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+ cx=Math.min(...xs)+dx/2;cy=Math.min(...ys)+dy/2;
+ z=limit(Math.floor(Math.log2(Math.min(Math.max(30,map.clientWidth-110)/(256*(dx||1e-8)),Math.max(30,map.clientHeight-80)/(256*(dy||1e-8))))),2,pts.length===1?14:16);draw();}
+function status(){const all=[...visibleTiles.values()];notice.hidden=!all.length||!all.every(im=>im.dataset.failed==='1');notice.textContent=tr('Street tiles unavailable. Tap Fit to retry.','نقشہ دستیاب نہیں۔ دوبارہ کوشش کے لیے مرکز دبائیں۔');}
+function draw(){const w=map.clientWidth,h=map.clientHeight,n=2**z,size=256*n;
+ cx=(cx%1+1)%1;cy=limit(cy,0,1);const left=cx*size-w/2,top=cy*size-h/2,keep=new Set();
+ for(let y=Math.max(0,Math.floor(top/256));y<=Math.min(n-1,Math.floor((top+h-1)/256));y++)
+ for(let x=Math.floor(left/256);x<=Math.floor((left+w-1)/256);x++){
+ const key=z+'/'+x+'/'+y;keep.add(key);let im=visibleTiles.get(key);
+ if(!im){im=new Image();im.alt='';im.draggable=false;im.onload=status;im.onerror=()=>{im.dataset.failed='1';status();};visibleTiles.set(key,im);tiles.append(im);im.src='https://tile.openstreetmap.org/'+z+'/'+((x%n+n)%n)+'/'+y+'.png';}
+ im.style.left=Math.round(x*256-left)+'px';im.style.top=Math.round(y*256-top)+'px';}
+ for(const [k,im] of visibleTiles)if(!keep.has(k)){im.remove();visibleTiles.delete(k);}
+ for(const p of pins){p.el.style.left=(p.xy[0]*size-left)+'px';p.el.style.top=(p.xy[1]*size-top)+'px';}
+ if(hasGuide){for(const [pin,idx] of [[points.pick,1],[points.drop,2]]){guideLine.setAttribute('x'+idx,pin.xy[0]*size-left);guideLine.setAttribute('y'+idx,pin.xy[1]*size-top);}}
+ zoneShapes.draw(size,left,top,project); status();}
+function zoom(d,x=map.clientWidth/2,y=map.clientHeight/2){const old=256*2**z;z=limit(z+d,2,19);const diff=1/old-1/(256*2**z);cx+=(x-map.clientWidth/2)*diff;cy+=(y-map.clientHeight/2)*diff;draw();}
+plus.onclick=()=>glide(()=>zoom(1));minus.onclick=()=>glide(()=>zoom(-1));fitButton.onclick=()=>{for(const [k,im] of visibleTiles)if(im.dataset.failed){im.remove();visibleTiles.delete(k);}glide(fit);};
+map.onpointerdown=e=>{camera?.cancel();map.setPointerCapture(e.pointerId);touches.set(e.pointerId,[e.clientX,e.clientY]);if(touches.size===1)gesture={x:e.clientX,y:e.clientY,drag:false};else{gesture.drag=true;gesture.dist=distance();}};
+function distance(){const [a,b]=touches.values();return Math.hypot(a[0]-b[0],a[1]-b[1]);}
+map.onpointermove=e=>{const prev=touches.get(e.pointerId);if(!prev||!gesture)return;touches.set(e.pointerId,[e.clientX,e.clientY]);
+ if(touches.size===2){const dist=distance();if(dist>gesture.dist*1.5||dist<gesture.dist/1.5){const [a,b]=touches.values();zoom(dist>gesture.dist?1:-1,(a[0]+b[0])/2,(a[1]+b[1])/2);gesture.dist=dist;}return;}
+ if(Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>5)gesture.drag=true;if(gesture.drag){cx-=(e.clientX-prev[0])/(256*2**z);cy-=(e.clientY-prev[1])/(256*2**z);draw();}};
+map.onpointerup=e=>{touches.delete(e.pointerId);if(!gesture)return;if(!gesture.drag&&(args.get('select')==='1'||args.has('editor'))){
+ const size=256*2**z,lng=(cx+(e.clientX-map.clientWidth/2)/size)*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*(cy+(e.clientY-map.clientHeight/2)/size))))*180/Math.PI;
+ const wrapped=(lng+540)%360-180;if(args.has('editor'))parent.postMessage({type:'zone-point',lat,lng:wrapped},location.origin);else{window.quettaSetSelected(lat,wrapped);location.href='quettaride://pin?lat='+lat+'&lng='+wrapped;}}
+ if(!touches.size)gesture=null;};
+map.onpointercancel=e=>{touches.delete(e.pointerId);if(gesture)gesture.drag=true;if(!touches.size)gesture=null;};
+window.quettaSetSelected=(lat,lng,recenter=false)=>{
+ if(args.get('select')!=='1'||!mapMotion.valid(lat,lng))return;
+ if(selected)selected.xy=project(lat,lng);else selected=add(lat,lng,tr('Selected','منتخب'),'selected');
+ draw();
+ if(recenter){
+   const x=parseFloat(selected.el.style.left),y=parseFloat(selected.el.style.top);
+   if(x<30||x>map.clientWidth-30||y<36||y>map.clientHeight-6)glide(fit);
+ }
+ land(selected,true);
+};
+const chosen=mapMotion.point('chosen');if(chosen&&args.get('select')==='1')selected=add(chosen.lat,chosen.lng,tr('Selected','منتخب'),'selected');
+map.onwheel=e=>{e.preventDefault();glide(()=>zoom(e.deltaY<0?1:-1,e.clientX,e.clientY));};new ResizeObserver(fit).observe(map);fit();
+mapMotion.rider(mapMotion.point('rider'),p=>{
+ if(!points.rider)return;
+ points.rider.xy=project(p.lat,p.lng);
+ const size=256*2**z;
+ points.rider.el.style.left=((points.rider.xy[0]-cx)*size+map.clientWidth/2)+'px';
+ points.rider.el.style.top=((points.rider.xy[1]-cy)*size+map.clientHeight/2)+'px';
+});
+</script></html>
+
+<script src="map-restrictions.js"></script>

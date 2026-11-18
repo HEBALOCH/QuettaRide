@@ -1,0 +1,325 @@
+using System.Text.Json.Nodes;
+
+namespace QuettaRide.Mobile;
+
+public partial class Home : ContentPage
+{
+    readonly RideClient api = RideClient.Shared;
+    readonly LiveUpdates live;
+    readonly SemaphoreSlim updates = new(1, 1);
+    bool ur = Preferences.Get("urdu", false), busy, started, visible;
+    string screen = "loading", fingerprint = "", phone = "", challenge = "", bookingKey = "", note = "";
+    string detailId = "", developmentCode = "", verificationCode = "", serverDraft = "", searchTerm = "";
+    string displayedTripId = "", displayedTripState = "";
+    bool detailFromHistory, choosingOrigin, showConnection;
+    JsonNode? pickup, destination, estimate, trip, profile, chosenPin;
+    JsonNode offers = new JsonArray(), info = new JsonObject();
+    string? photoKey, enteredPin, pinTrip;
+    byte[]? portrait;
+    DateTime lastDemoFix = DateTime.MinValue;
+
+    bool Partner => RideClient.Partner;
+    bool DemoGps => Partner && info["development"]?.GetValue<bool>() == true && Preferences.Get("simulate.gps", false);
+    string L(string english, string urdu) => ur ? urdu : english;
+
+    public Home()
+    {
+        InitializeComponent();
+        live = new LiveUpdates(() => _ = Poll());
+        SetLanguage();
+        Start("loading", L("Opening Quetta Ride", "کوئٹہ رائیڈ کھل رہی ہے"));
+        Loading();
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        visible = true;
+#if PARTNER
+        RoadWarnings.Changed-=ShowRoadWarning;
+        RoadWarnings.Changed+=ShowRoadWarning;
+        ShowRoadWarning();
+#endif
+        if (started)
+        {
+            if (api.LoggedIn) { live.Start(); await Poll(); }
+            return;
+        }
+        started = true;
+        await Run(async () =>
+        {
+            await api.Init();
+            if (!api.LoggedIn) { Login(); return; }
+            await Dashboard();
+            if (Partner && !DemoGps && (trip != null || profile?["online"]?.GetValue<bool>() == true) &&
+                await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() == PermissionStatus.Granted)
+                Tracking.Set(true);
+        });
+        Dispatcher.StartTimer(TimeSpan.FromSeconds(4), () => { _ = Poll(); return Handler != null; });
+    }
+
+    protected override void OnDisappearing()
+    {
+        visible = false;
+#if PARTNER
+        RoadWarnings.Changed-=ShowRoadWarning;
+#endif
+        Body.AbortAnimation(PageEntrance);
+        SetPageMotion(1);
+        live.Stop();
+        base.OnDisappearing();
+    }
+
+#if PARTNER
+    int warningRevision;
+    async void ShowRoadWarning(){
+        int revision=++warningRevision;
+        RestrictionText.Text=RoadWarnings.Message;
+        RestrictionBanner.IsVisible=RestrictionTint.IsVisible=RoadWarnings.Message.Length>0;
+        if(RestrictionTint.IsVisible){
+            await Task.Delay(2400);
+            if(revision==warningRevision)RestrictionTint.IsVisible=false;
+        }
+    }
+#endif
+    protected override bool OnBackButtonPressed()
+    {
+        if (busy) return true;
+        if (screen == "code") { Login(); return true; }
+        if (api.LoggedIn && screen is not ("home" or "loading"))
+        {
+            _ = Run(backTarget ?? (() => Dashboard()));
+            return true;
+        }
+        return base.OnBackButtonPressed();
+    }
+
+    async Task Poll()
+    {
+        var receipt = screen == "detail" ? pendingReceiptId : null;
+        if (!visible || busy || (screen != "home" && receipt == null) || !updates.Wait(0)) return;
+        try
+        {
+            if (receipt != null) await RefreshPendingReceipt(receipt);
+            else await Dashboard(false);
+        }
+        catch (Exception ex)
+        {
+            if (!busy && visible)
+            {
+                if (!api.LoggedIn) Login();
+                refreshError = true;
+                Feedback(L("Could not refresh. ", "تازہ معلومات حاصل نہیں ہوئیں۔ ") + ex.Message, true);
+            }
+        }
+        finally { updates.Release(); }
+    }
+
+    async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        Loading();
+        await updates.WaitAsync();
+        try { await action(); }
+        catch (Exception ex)
+        {
+            if (!api.LoggedIn && screen is not ("login" or "code")) Login();
+            else if (screen == "loading")
+            {
+                Start("loading", L("Your ride", "آپ کی سواری"));
+                Button(L("Try again", "دوبارہ کوشش کریں"), () => Dashboard());
+            }
+            Feedback(ex.Message, true);
+        }
+        finally
+        {
+            if (Spinner.IsRunning) Feedback("");
+            busy = false;
+            updates.Release();
+        }
+    }
+
+    void SetLanguage()
+    {
+        FlowDirection = ur ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        Brand.Text = L("Quetta Ride", "کوئٹہ رائیڈ");
+        BrandRole.Text = Partner ? L("Rider partner", "رائیڈر پارٹنر") : L("Rides & deliveries", "سواریاں اور ترسیل");
+        Language.Text = ur ? "English" : "اردو";
+        SemanticProperties.SetDescription(Language, ur ? "Switch to English" : "اردو منتخب کریں");
+        RideTab.Text = Partner ? L("Dashboard", "ڈیش بورڈ") : L("Ride", "سواری");
+        HistoryTab.Text = L("History", "سفر");
+        AccountTab.Text = L("Account", "اکاؤنٹ");
+    }
+
+    async void SwitchLanguage(object? sender, EventArgs e)
+    {
+        await Run(async () =>
+        {
+            var drafts = fields.Select(entry => entry.Text).ToArray();
+            string prior = screen;
+            ur = !ur;
+            Preferences.Set("urdu", ur);
+            SetLanguage();
+            switch (screen)
+            {
+                case "code": VerifyNumber(); break;
+                case var view when view.StartsWith("batch", StringComparison.Ordinal) && batchRedraw != null:
+                    await batchRedraw(); break;
+                case "search": await Choose(choosingOrigin, true); break;
+                case "quote": ShowQuote(); break;
+                case "shops": await ShopHome(); break;
+                case "commutes": await CommuteHome(commutePage); break;
+                case "commutemanifest" when manifestDeparture!=null: await CommuteManifest(manifestDeparture); break;
+                case "wallet": await WalletHome(); break;
+                case "shopcart": await ShopCart(); break;
+                case "shopreview": ShopReview(); break;
+                case "instalmentconsent": InstalmentConsent(); break;
+                case "instalments": await InstalmentHistory(); break;
+                case "instalmentdetail": await InstalmentDetails(instalmentId); break;
+                case "ordercontents": await OrderContents(basketTripId); break;
+                case "history": await History(); break;
+                case "profile": await Account(); break;
+                case "earnings": await Earnings(); break;
+                case "training": await Training(true); break;
+                case "detail": await Details(detailId); break;
+                default: if (api.LoggedIn) await Dashboard(); else Login(); break;
+            }
+            if (screen == prior && fields.Count == drafts.Length)
+                for (int i = 0; i < drafts.Length; i++) fields[i].Text = drafts[i];
+        });
+    }
+
+    async void OpenRide(object? sender, EventArgs e) => await Run(() => Dashboard());
+    async void OpenHistory(object? sender, EventArgs e) => await Run(History);
+    async void OpenAccount(object? sender, EventArgs e) => await Run(Account);
+
+    void Login()
+    {
+        ResetBatchDraft();
+        live.Stop();
+        Start("login", L("Sign in by phone", "فون سے سائن ان کریں"));
+        WelcomeScene();
+        Text(L("Enter your mobile number to receive a six-digit code.", "چھ ہندسوں کا کوڈ حاصل کرنے کے لیے اپنا موبائل نمبر درج کریں۔"));
+        var number = Field(L("Mobile number", "موبائل نمبر"), phone, Keyboard.Telephone);
+        number.Placeholder = "03XX XXXXXXX";
+        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
+        if (serverDraft.Length == 0) serverDraft = api.Address;
+        Entry? host = null;
+        async Task SendCode()
+        {
+            if (string.IsNullOrWhiteSpace(phone)) { number.Focus(); throw new Exception(L("Enter your mobile number.", "اپنا موبائل نمبر درج کریں۔")); }
+            api.SetAddress(host?.Text ?? serverDraft);
+            info = await api.Call("info");
+            var response = await api.Call("auth/request", new { phone, role = Partner ? "Partner" : "Customer" });
+            challenge = response.Str("challenge");
+            developmentCode = response.Str("developmentCode");
+            verificationCode = "";
+            VerifyNumber();
+        }
+        number.Completed += (_, _) => _ = Run(SendCode);
+        Button(L("Send code", "کوڈ بھیجیں"), SendCode);
+        if (showConnection || string.IsNullOrWhiteSpace(serverDraft))
+        {
+            host = Field(L("API server", "سرور کا پتہ"), serverDraft, Keyboard.Url);
+            host.Placeholder = "https://";
+            host.TextChanged += (_, e) => serverDraft = e.NewTextValue ?? "";
+        }
+        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; Login(); return Task.CompletedTask; });
+#if DEBUG
+        Text(L("Development account", "آزمائشی اکاؤنٹ") + " · " + (Partner ? "03000000002" : "03000000001"), 13);
+#endif
+    }
+
+    void VerifyNumber()
+    {
+        Start("code", L("Verify your number", "اپنے نمبر کی تصدیق کریں"));
+        Card(Stat(L("Mobile number", "موبائل نمبر"), phone));
+        if (developmentCode.Length > 0) Notice(L("Development OTP", "آزمائشی کوڈ") + " · " + developmentCode);
+        var code = Field(L("Six-digit code", "چھ ہندسوں کا کوڈ"), verificationCode, Keyboard.Numeric);
+        code.MaxLength = 6;
+        code.Placeholder = "000000";
+        code.TextChanged += (_, e) => verificationCode = e.NewTextValue ?? "";
+        async Task Verify()
+        {
+            if (verificationCode.Length != 6) { code.Focus(); throw new Exception(L("Enter all six digits.", "تمام چھ ہندسے درج کریں۔")); }
+            await api.Save(await api.Call("auth/verify", new { challenge, code = verificationCode }));
+            verificationCode = developmentCode = challenge = "";
+            Start("loading", L("Loading your ride", "آپ کی رائیڈ لوڈ ہو رہی ہے"));
+            await Dashboard();
+        }
+        code.Completed += (_, _) => _ = Run(Verify);
+        Button(L("Verify", "تصدیق کریں"), Verify);
+        Button(L("Change number / resend", "نمبر تبدیل کریں یا دوبارہ بھیجیں"), () => { Login(); return Task.CompletedTask; }, true);
+    }
+
+    async Task Dashboard(bool force = true)
+    {
+        var currentInfo = await api.Call("info");
+        var currentProfile = await api.Call("me");
+        var currentTrip = (await api.Call("active"))["trip"];
+        var currentOffers = Partner ? await api.Call("partner/offers") : new JsonArray();
+        var currentResponses = await RiderResponses(currentTrip);
+        if (currentResponses != null && currentResponses.Str("state") != currentTrip.Str("state"))
+        {
+            currentTrip = (await api.Call("active"))["trip"];
+            currentResponses = await RiderResponses(currentTrip);
+        }
+        if (!force && (busy || !visible)) return;
+        info = currentInfo;
+        profile = currentProfile;
+        trip = currentTrip;
+        offers = currentOffers;
+        SetRiderResponses(currentResponses);
+        if (DemoGps && profile["online"]?.GetValue<bool>() == true && DateTime.UtcNow - lastDemoFix > TimeSpan.FromSeconds(20)) await DemoFix();
+        var nextPhoto = Partner ? null : trip?.Str("photo");
+        if (nextPhoto != photoKey)
+        {
+            portrait = null;
+            if (!string.IsNullOrEmpty(nextPhoto))
+            {
+                var data = await api.Call("customer/trips/" + trip.Str("id") + "/photo/" + nextPhoto);
+                portrait = Convert.FromBase64String(data.Str("image"));
+            }
+            photoKey = nextPhoto;
+        }
+        if (visible) live.Start();
+        if (info["development"]?.GetValue<bool>() != true)
+            try { await PushRegistration.Sync(profile.Str("phone")); } catch (HttpRequestException) { /* Next poll retries. */ }
+        if (!force && (busy || !visible)) return;
+        var resumeKey = "ride." + profile.Str("phone");
+        if (trip != null) Preferences.Set(resumeKey, trip.Str("id"));
+        else if (Preferences.Get(resumeKey, "") is { Length: > 0 } last)
+        {
+            if (!Partner) { detailFromHistory = false; await Details(last); Preferences.Remove(resumeKey); return; }
+            Preferences.Remove(resumeKey);
+        }
+        // The server clock changes on every response. Trip controls only need redrawing when data changes.
+        trip?.AsObject().Remove("serverTime");
+        string next = string.Join("|", trip?.ToJsonString(), profile.ToJsonString(), offers.ToJsonString(), riderResponses?.ToJsonString());
+        if (refreshError) { Feedback(""); refreshError = false; }
+        if (!force && next == fingerprint)
+            return;
+        if (!force && fields.Any(f => f.IsFocused) && displayedTripId == trip.Str("id") && displayedTripState == trip.Str("state")) return;
+        fingerprint = next;
+        displayedTripId = trip.Str("id");
+        displayedTripState = trip.Str("state");
+        detailFromHistory = false;
+        Start("home", trip == null ? (Partner ? L("Rider dashboard", "رائیڈر ڈیش بورڈ") : L("Where to?", "کہاں جانا ہے؟")) :
+            ChoosingRider(trip) ? L("Choose your rider", "اپنا رائیڈر منتخب کریں") : State(trip.Str("state")));
+        if (trip != null) TripCard(trip); else if (Partner) RiderHome(); else CustomerHome();
+    }
+    bool refreshError;
+
+    string State(string state) => state switch
+    {
+        "Searching" => L("Finding your rider", "رائیڈر تلاش ہو رہا ہے"),
+        "Assigned" => L("Rider on the way", "رائیڈر راستے میں ہے"),
+        "Arrived" => L("Rider at pickup", "رائیڈر پہنچ گیا"),
+        "InProgress" => L("Trip in progress", "سفر جاری ہے"),
+        "Completed" => L("Trip receipt", "سفر کی رسید"),
+        "Cancelled" => L("Cancelled", "منسوخ"),
+        "NoRiderFound" => L("No rider found", "رائیڈر دستیاب نہیں"),
+        _ => state
+    };
+}

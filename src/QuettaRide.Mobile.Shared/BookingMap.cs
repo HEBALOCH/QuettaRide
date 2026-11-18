@@ -1,0 +1,123 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Microsoft.Maui.Controls;
+
+namespace QuettaRide.Mobile;
+
+internal static class BookingMap
+{
+    public static View Create(bool simulation, string address, JsonNode? pickup, JsonNode? destination,
+        Action<double,double>? picked = null, JsonArray? zones = null, JsonNode? rider = null, bool fullScreen = false,
+        JsonNode? previousRider = null, bool animateEntrance = true, JsonNode? selectedPoint = null)
+    {
+        bool urdu = Preferences.Get("urdu", false);
+        var parts = new List<string> { picked == null ? "select=0" : "select=1", urdu ? "lang=ur" : "lang=en" };
+        Add("rider",rider);
+        Add("prior",previousRider);
+        Add("chosen",selectedPoint);
+        if (!animateEntrance) parts.Add("intro=0");
+        if (!Android.Animation.ValueAnimator.AreAnimatorsEnabled()) parts.Add("motion=0");
+        if (rider?["stale"]?.GetValue<bool>()==true) parts.Add("stale=1");
+        Add("pick",pickup);
+        Add("drop",destination);
+        if(zones!=null)foreach(var zone in zones.OfType<JsonNode>().Take(100))
+            parts.Add(FormattableString.Invariant($"zone={zone.Num("lat")},{zone.Num("lng")},{zone.Num("count")}"));
+        // Fragment coordinates stay on the device when loading the first-party map page.
+        var page = simulation ? "file:///android_asset/quetta-map.html" : address + "/map";
+        var url = page + "#" + string.Join("&",parts);
+        var web = new WebView { HeightRequest=240, FlowDirection=FlowDirection.LeftToRight };
+#if ANDROID
+        web.HandlerChanged += (_, _) => {
+            if (web.Handler?.PlatformView is Android.Webkit.WebView native) {
+                if (!(native.Settings.UserAgentString ?? "").Contains("QuettaRide/"))
+                    native.Settings.UserAgentString += " QuettaRide/0.1";
+            }
+        };
+#endif
+        web.Navigating += (_, e) =>
+        {
+            if (e.Url == url || e.Url == page || e.Url == "about:blank") return;
+            e.Cancel = true;
+            if(simulation && e.Url.StartsWith("quettaride://zones",StringComparison.Ordinal)){
+                _=ShowClosures();
+                return;
+            }
+            if (e.Url=="https://www.openstreetmap.org/copyright") { _ = Launcher.Default.OpenAsync(e.Url); return; }
+            if (!Uri.TryCreate(e.Url,UriKind.Absolute,out var uri) || uri.Scheme!="quettaride" || uri.Host!="pin") return;
+            var values=System.Web.HttpUtility.ParseQueryString(uri.Query);
+            if (double.TryParse(values["lat"],CultureInfo.InvariantCulture,out var lat) && double.IsFinite(lat) && Math.Abs(lat)<=90 &&
+                double.TryParse(values["lng"],CultureInfo.InvariantCulture,out var lng) && double.IsFinite(lng) && Math.Abs(lng)<=180)
+            {
+                selectedPoint = new JsonObject { ["lat"] = lat, ["lng"] = lng };
+                picked?.Invoke(lat,lng);
+            }
+        };
+        web.Source=url;
+        web.HeightRequest=-1;
+        if (fullScreen) {
+#if PARTNER
+            var expanded=new Grid();
+            expanded.Add(web);
+            var warning=new Label {BackgroundColor=Color.FromArgb("#A20F24"),TextColor=Colors.White,
+                Padding=12,FontSize=18,FontAttributes=FontAttributes.Bold,VerticalOptions=LayoutOptions.Start,InputTransparent=true};
+            expanded.Add(warning);
+            void UpdateWarning(){warning.Text=RoadWarnings.Message;warning.IsVisible=warning.Text.Length>0;}
+            UpdateWarning();
+            expanded.Loaded+=(_,_)=>{RoadWarnings.Changed+=UpdateWarning;UpdateWarning();};
+            expanded.Unloaded+=(_,_)=>RoadWarnings.Changed-=UpdateWarning;
+            return expanded;
+#else
+            return web;
+#endif
+        }
+        var expand = new Button {
+            Text=urdu ? "پورا نقشہ" : "Full map", FontSize=12, Padding=new Thickness(9,0),
+            Margin=new Thickness(6), HeightRequest=39, MinimumHeightRequest=39,
+            BackgroundColor=Colors.White, TextColor=Color.FromArgb("#174438"),
+            HorizontalOptions=LayoutOptions.Start, VerticalOptions=LayoutOptions.Start,
+        };
+        var container = new Grid { HeightRequest=240, FlowDirection=FlowDirection.LeftToRight };
+        container.Add(web);
+        container.Add(expand);
+        expand.Clicked += async (_, _) =>
+        {
+            if (!expand.IsEnabled) return;
+            expand.IsEnabled=false;
+            try {
+                var close = new Button { Text=urdu ? "\u0648\u0627\u067e\u0633" : "Back to ride" };
+                var full = new Grid { RowDefinitions={new RowDefinition(GridLength.Auto),new RowDefinition(GridLength.Star)} };
+                full.Add(close);
+                var modal = new ContentPage { Content=full };
+                async Task Close() {
+                    if (modal.Navigation.ModalStack.LastOrDefault()==modal) await modal.Navigation.PopModalAsync();
+                }
+                close.Clicked += async (_, _) => await Close();
+                async void Choose(double lat, double lng) {
+                    selectedPoint = new JsonObject { ["lat"] = lat, ["lng"] = lng };
+                    picked?.Invoke(lat,lng);
+                    await Close();
+                    if (web.Handler != null)
+                        await web.EvaluateJavaScriptAsync(FormattableString.Invariant(
+                            $"window.quettaSetSelected && window.quettaSetSelected({lat:R},{lng:R},true)"));
+                }
+                full.Add(Create(simulation,address,pickup,destination,picked==null?null:Choose,zones,rider,true,
+                    selectedPoint: selectedPoint),0,1);
+                await container.Navigation.PushModalAsync(modal);
+            }
+            finally { expand.IsEnabled=true; }
+        };
+        return container;
+
+        async Task ShowClosures(){
+            var zones=await RoadWarnings.Load();
+            var json=System.Text.Json.JsonSerializer.Serialize(zones,System.Text.Json.JsonSerializerOptions.Web);
+            if(web.Handler!=null)try{await web.EvaluateJavaScriptAsync("window.quettaZones?.("+json+")");}catch(InvalidOperationException){}
+        }
+        void Add(string prefix,JsonNode? point)
+        {
+            if (point==null) return;
+            foreach (var key in new[]{"lat","lng"})
+                parts.Add(prefix+(key=="lat"?"Lat":"Lng")+"="+point.Num(key).ToString("R",CultureInfo.InvariantCulture));
+        }
+    }
+}

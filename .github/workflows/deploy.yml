@@ -1,0 +1,83 @@
+name: Quetta Ride API and admin
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Test admin permissions and dashboard
+        run: |
+          dotnet build tests/QuettaRide.TestHost -c Release
+          QR_TEST_CONFIGURATION=Release python3 tests/admin_dashboard.py --in-process
+      - name: Build and exercise the production deployment
+        run: |
+          docker build -t "quetta-ride-api:$GITHUB_SHA" .
+          release="$RUNNER_TEMP/quetta-ride/releases/$GITHUB_SHA"
+          install -d -m 700 "$release"
+          cp deploy/* "$release/"
+          bash "$release/release.sh"
+          bash "$release/release.sh"
+      - name: Package verified image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save "quetta-ride-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: verified-api
+          path: ${{ runner.temp }}/quetta-ride-api.tar.gz
+          retention-days: 1
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: quetta-ride-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-api
+          path: ${{ runner.temp }}
+      - name: Deploy exact image to Sarpadi VPS
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST || '187.77.114.126' }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${SSH_KEY:?Set the VPS_SSH_KEY Actions secret for this repository}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          if [[ -n "$KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            cp deploy/vps-known-hosts ~/.ssh/known_hosts
+          fi
+          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "deploy@$VPS_HOST")
+          dir="quetta-ride/releases/$GITHUB_SHA"
+          "${remote[@]}" "umask 077; mkdir -p '$dir'"
+          tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
+          "${remote[@]}" 'docker load' < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          "${remote[@]}" "bash '$dir/release.sh'"
+          if ! curl -fsS --max-time 10 https://ride.sarpadi.com/health/ready >/dev/null; then
+            "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
+          fi
+          curl -fsS --max-time 15 --retry 5 https://ride.sarpadi.com/health/ready
+          curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; assert json.load(sys.stdin)["development"] is False'
+          curl -fsS --max-time 15 https://ride.sarpadi.com/admin/login | grep -qi password

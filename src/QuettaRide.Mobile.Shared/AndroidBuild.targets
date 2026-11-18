@@ -1,0 +1,24 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../QuettaRide.Core/ZoneGeometry.cs" Link="Shared/ZoneGeometry.cs" />
+    <AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/zone-shapes.js" LogicalName="zone-shapes.js" />
+    <AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-restrictions.js" LogicalName="map-restrictions.js" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidResource Include="$(MSBuildThisFileDirectory)Images/vehicle_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
+    <AndroidResource Include="$(MSBuildThisFileDirectory)Images/tab_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
+    <AndroidResource Include="$(MSBuildThisFileDirectory)Images/quetta_street.jpg" Link="Resources/drawable-nodpi/quetta_street.jpg" />
+  </ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/street-map.html" LogicalName="quetta-map.html" /></ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-motion.js" LogicalName="map-motion.js" /></ItemGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/google-services.json')">
+    <DefineConstants>$(DefineConstants);QR_FIREBASE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/google-services.json')">
+    <GoogleServicesJson Include="$(MSBuildProjectDirectory)/google-services.json" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" />
+  </ItemGroup>
+</Project>

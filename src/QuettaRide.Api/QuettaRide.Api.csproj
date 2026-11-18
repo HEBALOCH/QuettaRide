@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+<PropertyGroup><TargetFramework>net10.0</TargetFramework><UserSecretsId>QuettaRide-Local</UserSecretsId></PropertyGroup>
+<ItemGroup>
+<ProjectReference Include="../QuettaRide.Core/QuettaRide.Core.csproj"/>
+<PackageReference Include="SixLabors.ImageSharp" Version="3.2.0"/>
+<PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="8.0.27"/>
+<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.8"/>
+<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5"/>
+<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.27"/>
+<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.4"/>
+<PackageReference Include="Npgsql" Version="8.0.3"/>
+<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.27" PrivateAssets="all"/>
+</ItemGroup></Project>

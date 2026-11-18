@@ -1,0 +1,36 @@
+name: quettaride
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: QRDB
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?missing database administrator password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d QRDB"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres:/var/lib/postgresql/data
+  api:
+    image: ${API_IMAGE:?missing release image}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ${QR_ROOT:?missing deployment directory}/api.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Development__Simulation: "false"
+      ConnectionStrings__QRDB: Host=db;Database=QRDB;Username=qr_app;Password=${DB_APP_PASSWORD:?missing application database password}
+      ReverseProxy__TrustedAddress: ${PROXY_ADDRESS:-127.0.0.1}
+      Sharing__PublicBaseUrl: https://ride.sarpadi.com
+    ports:
+      - "127.0.0.1:5291:8080"
+    volumes:
+      - private-data:/var/lib/quetta-ride
+volumes:
+  postgres:
+  private-data:
