@@ -64,7 +64,9 @@ def check_vehicle_rates(owner, limited, customer, route):
 
 @contextmanager
 def in_process_api(folder):
-    env=transport.local_environment(ASPNETCORE_ENVIRONMENT="Development",Development__Simulation="true",DataDirectory=folder)
+    import sqlite3
+    env=transport.local_environment(ASPNETCORE_ENVIRONMENT="Development",Development__Simulation="true",DataDirectory=folder,
+                                    StaffLogin__PasswordOnlyUsername="test-operator")
     password="Qr!"+uuid.uuid4().hex
     with open(pathlib.Path(folder)/"host.log","wb") as log:
         subprocess.run([transport.apphost(j.DLL),"--bootstrap"],cwd=j.ROOT/"src/QuettaRide.Api",
@@ -76,7 +78,22 @@ def in_process_api(folder):
         j.host=transport.TestHost(process)
         try:
             admin=Operator(j.send)
+            db_path = pathlib.Path(folder) / "development.db"
+            with sqlite3.connect(db_path) as db:
+                db.execute("UPDATE AspNetUsers SET TwoFactorEnabled=1 WHERE UserName='test-operator'")
+            db.close()
+            assert "name=code" not in admin.page("/admin/login")
+            assert "Sign-in failed" in admin.page("/admin/login", {"user": "test-operator", "password": "incorrect"})
             admin.login("test-operator",password)
+            peer_password = "Qr!" + uuid.uuid4().hex
+            admin.page("/admin/access/new", {"name":"mfa-peer", "password":peer_password, "grant.riders":"on"}, 302)
+            with sqlite3.connect(db_path) as db:
+                db.execute("UPDATE AspNetUsers SET TwoFactorEnabled=1 WHERE UserName='mfa-peer'")
+            db.close()
+            peer = Operator(j.send)
+            peer.page("/admin/login")
+            challenge = peer.page("/admin/login", {"user":"mfa-peer", "password":peer_password})
+            assert "name=code" in challenge and "qr.ops" not in peer.cookies
             yield admin
         finally:
             j.host=None

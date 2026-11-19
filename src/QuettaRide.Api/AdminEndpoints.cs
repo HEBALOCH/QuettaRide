@@ -15,14 +15,31 @@ public static partial class AdminEndpoints
     static void Audit(RideDb db,ClaimsPrincipal u,string action,string subject,string reason)=>db.Add(new Audit{Actor=u.Identity!.Name!,Action=action,Subject=subject,Reason=reason,At=DateTime.UtcNow});
     public static void Map(WebApplication app,string root)
     {
-        app.MapGet("/admin/login",(HttpContext ctx,IAntiforgery af)=>LoginPage(ctx,af,!app.Environment.IsDevelopment()));
-        app.MapPost("/admin/login",async(HttpContext ctx,IAntiforgery af,SignInManager<IdentityUser> sign,UserManager<IdentityUser> users)=>{
-            await af.ValidateRequestAsync(ctx);var f=await ctx.Request.ReadFormAsync();var user=await users.FindByNameAsync(f["user"].ToString());
-            if(user==null||!(await sign.CheckPasswordSignInAsync(user,f["password"].ToString(),true)).Succeeded)return LoginPage(ctx,af,!app.Environment.IsDevelopment(),f["user"].ToString(),"Sign-in failed. Check your username and password and try again.");
-            if(!app.Environment.IsDevelopment()||user.TwoFactorEnabled){
-                if(!user.TwoFactorEnabled||!await users.VerifyTwoFactorTokenAsync(user,TokenOptions.DefaultAuthenticatorProvider,f["code"].ToString()))return LoginPage(ctx,af,true,f["user"].ToString(),"Enter a current code from your authenticator, or contact your administrator for help with enrollment.");
+        string? passwordOnlyUser = app.Configuration["StaffLogin:PasswordOnlyUsername"]?.Trim();
+        bool requireMfa = !app.Environment.IsDevelopment();
+        bool showCodeInitially = requireMfa && string.IsNullOrEmpty(passwordOnlyUser);
+
+        app.MapGet("/admin/login", (HttpContext ctx, IAntiforgery af) => LoginPage(ctx, af, showCodeInitially));
+        app.MapPost("/admin/login", async (HttpContext ctx, IAntiforgery af, SignInManager<IdentityUser> sign, UserManager<IdentityUser> users) =>
+        {
+            await af.ValidateRequestAsync(ctx);
+            var form = await ctx.Request.ReadFormAsync();
+            string username = form["user"].ToString();
+            var user = await users.FindByNameAsync(username);
+            if (user == null || !(await sign.CheckPasswordSignInAsync(user, form["password"].ToString(), lockoutOnFailure: true)).Succeeded)
+                return LoginPage(ctx, af, showCodeInitially, username, "Sign-in failed. Check your username and password and try again.");
+
+            bool passwordOnly = !string.IsNullOrEmpty(passwordOnlyUser) &&
+                string.Equals(user.NormalizedUserName, users.NormalizeName(passwordOnlyUser), StringComparison.Ordinal);
+            if (!passwordOnly && (requireMfa || user.TwoFactorEnabled))
+            {
+                if (!user.TwoFactorEnabled || !await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, form["code"].ToString()))
+                    return LoginPage(ctx, af, true, username, "Enter your password and a current authenticator code. Contact your administrator if you need to enroll.");
             }
-            await sign.SignInAsync(user,false);return Results.Redirect("/admin");
+            if (user.AccessFailedCount > 0 && !(await users.ResetAccessFailedCountAsync(user)).Succeeded)
+                return LoginPage(ctx, af, showCodeInitially, username, "Sign-in failed. Try again.");
+            await sign.SignInAsync(user, false);
+            return Results.Redirect("/admin");
         }).RequireRateLimiting("phone");
         var admin=app.MapGroup("/admin").RequireAuthorization().AddEndpointFilter(async(c,next)=>{
             try {

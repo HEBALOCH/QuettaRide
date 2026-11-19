@@ -20,9 +20,10 @@ public static partial class AdminEndpoints
     static IResult LoginPage(HttpContext ctx, IAntiforgery af, bool requiresCode, string user = "", string error = "")
     {
         var form = Input("user","Username",value:user,attributes:"autocomplete=username autocapitalize=none spellcheck=false") +
-            Input("password","Password","password",attributes:"autocomplete=current-password") +
-            $"<label>Authenticator code<input name=code inputmode=numeric autocomplete=one-time-code aria-describedby=code-help {(requiresCode ? "required" : "")}></label>" +
-            $"<p class=field-hint id=code-help>{(requiresCode ? "Enter the code from your authenticator app." : "Leave blank unless your account uses an authenticator.")}</p>";
+            Input("password","Password","password",attributes:"autocomplete=current-password");
+        if (requiresCode)
+            form += "<label>Authenticator code<input name=code inputmode=numeric autocomplete=one-time-code aria-describedby=code-help required></label>" +
+                    "<p class=field-hint id=code-help>Enter the code from your authenticator app.</p>";
         var alert = error == "" ? "" : $"<p class=notice role=alert>{E(error)}</p>";
         return DocumentPage("Sign in",$"""
             <main id="content" class="login">
