@@ -48,6 +48,20 @@ jobs:
             -o ServerAliveInterval=10 -o ServerAliveCountMax=2 "deploy@$VPS_HOST" 'bash -s' <<'CHECK'
           set -eu
           echo "Authenticated to VPS."
+          api_id=$(docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=api)
+          db_id=$(docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=db)
+          if test -n "$api_id"; then
+            docker exec "$api_id" sh -c '
+              for key in Sms__AccountSid Sms__AuthToken Sms__From Maps__ServerKey Maps__BrowserKey; do
+                if test -n "$(printenv "$key")"; then echo "$key configured"; else echo "$key missing"; fi
+              done
+              if test -n "$Push__ServiceAccountFile" && test -s "$Push__ServiceAccountFile"; then echo "Push configured"; else echo "Push missing"; fi'
+          fi
+          if test -n "$db_id"; then
+            docker exec -i "$db_id" psql -X -At -v ON_ERROR_STOP=1 -U postgres -d QRDB <<'SQL'
+          SELECT 'MFA-enrolled staff: ' || count(*) FROM "AspNetUsers" WHERE "TwoFactorEnabled";
+          SQL
+          fi
           if test -d "$HOME/quetta-ride/releases"; then
             find "$HOME/quetta-ride/releases" -mindepth 1 -maxdepth 1 -type d -printf 'Release directory: %f\n'
             find "$HOME/quetta-ride/releases" -mindepth 2 -maxdepth 2 -name release.sh -printf 'Release script: %P\n'
