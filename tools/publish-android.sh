@@ -24,7 +24,7 @@ if [[ "$state" == first ]]; then
     keytool -genkeypair -alias quettaride -keystore "$identity/release.p12" -storetype PKCS12 \
         -storepass:file "$identity/password" -keyalg RSA -keysize 3072 -validity 10000 \
         -dname 'CN=Quetta Ride Android Release'
-    tar -C "$identity" -czf - release.p12 password | "${remote[@]}" 'set -eu; umask 077; cd ~/quetta-ride/android-signing; f=$(mktemp); trap '\''rm -f "$f"'\'' EXIT; cat > "$f"; ln "$f" identity.tgz || test -s identity.tgz'
+    tar -C "$identity" -czf - release.p12 password | "${remote[@]}" 'set -eu; umask 077; cd ~/quetta-ride/android-signing; f=$(mktemp .identity.XXXXXX); trap '\''rm -f "$f"'\'' EXIT; cat > "$f"; ln "$f" identity.tgz || test -s identity.tgz'
 fi
 "${remote[@]}" 'cat ~/quetta-ride/android-signing/identity.tgz' | tar -C "$identity" -xzf -
 build_tools=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d -name '[0-9]*' | sort -V | tail -1)

@@ -35,6 +35,24 @@ jobs:
           java-version: '21'
       - name: Install Android workload
         run: dotnet workload install maui-android
+      - name: Include configured Firebase Android clients
+        env:
+          CUSTOMER_FIREBASE: ${{ secrets.ANDROID_CUSTOMER_FIREBASE_JSON }}
+          PARTNER_FIREBASE: ${{ secrets.ANDROID_PARTNER_FIREBASE_JSON }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          for app in ("Customer", "Partner"):
+              value = os.environ.get(app.upper() + "_FIREBASE")
+              if not value:
+                  print(f"{app}: Firebase client configuration is absent")
+                  continue
+              clients = json.loads(value)["client"]
+              package = "pk.quettaride." + app.lower()
+              if not any(c["client_info"].get("android_client_info", {}).get("package_name") == package for c in clients):
+                  raise ValueError(f"Firebase configuration does not include {package}")
+              pathlib.Path(f"src/QuettaRide.{app}/google-services.json").write_text(value)
+          PY
       - name: Build both standalone release packages
         run: |
           set -euo pipefail
