@@ -80,6 +80,17 @@ if(!app.Environment.IsDevelopment()){app.UseHsts();app.UseHttpsRedirection();}
 app.UseStaticFiles();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
+// Only these two installation packages are public. Other files in DataDirectory are private.
+foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk" })
+{
+    app.MapMethods("/downloads/" + package, new[] { "GET", "HEAD" }, () =>
+    {
+        var path = Path.Combine(root, "mobile-releases", "current", package);
+        return File.Exists(path)
+            ? Results.File(path, "application/vnd.android.package-archive", package, enableRangeProcessing: true)
+            : Results.NotFound();
+    });
+}
 app.MapGet("/health/live",()=>Results.Ok(new{service="Quetta Ride"}));
 app.MapGet("/health/ready",async(RideDb db)=>await db.Database.CanConnectAsync()&&await db.Set<Policy>().AnyAsync()?Results.Ok():Results.StatusCode(503));
 app.MapHub<RideHub>("/live", options=>options.CloseOnAuthenticationExpiration=true).RequireAuthorization("mobile");

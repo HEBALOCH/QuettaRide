@@ -14,7 +14,7 @@ public sealed class RideClient
 #if DEBUG
     public const string DefaultAddress="http://127.0.0.1:5288";
 #else
-    public const string DefaultAddress="";
+    public const string DefaultAddress="https://ride.sarpadi.com";
 #endif
     public static readonly RideClient Shared=new();
     readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(16)};

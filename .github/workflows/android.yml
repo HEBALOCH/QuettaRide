@@ -1,0 +1,51 @@
+name: Quetta Ride Android downloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android.yml'
+      - 'tools/publish-android.sh'
+      - 'src/QuettaRide.Customer/**'
+      - 'src/QuettaRide.Partner/**'
+      - 'src/QuettaRide.Mobile.Shared/**'
+      - 'src/QuettaRide.Core/ZoneGeometry.cs'
+      - 'src/QuettaRide.Api/wwwroot/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+permissions:
+  contents: read
+concurrency:
+  group: quetta-ride-android-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+      - name: Build both standalone release packages
+        run: |
+          set -euo pipefail
+          for app in Customer Partner; do
+            dotnet build "src/QuettaRide.$app" -c Release -p:AndroidPackageFormats=apk \
+              -p:ApplicationVersion=$((GITHUB_RUN_NUMBER+1)) -p:ApplicationDisplayVersion=0.1.1 \
+              -p:RunAOTCompilation=false -p:PublishTrimmed=false
+          done
+      - name: Sign, verify and publish the APKs
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST || '187.77.114.126' }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: bash tools/publish-android.sh
