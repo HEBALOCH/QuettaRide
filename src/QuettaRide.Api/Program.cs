@@ -57,12 +57,13 @@ else{builder.Services.AddScoped<IRoutes,GoogleMaps>();builder.Services.AddScoped
 builder.Services.AddHostedService<DispatchWorker>();builder.Services.AddSingleton<Push>();
 builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=6_000_000);
 var app=builder.Build();
-if(args.Contains("--prepare")||args.Contains("--bootstrap")||args.Contains("--enroll-mfa")||demo){
+if(args.Contains("--prepare")||args.Contains("--bootstrap")||args.Contains("--enroll-mfa")||args.Contains("--reset-staff-password")||demo){
     using var scope=app.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<RideDb>();
     if(sqlite)await Setup.PrepareSimulation(db);
     else if(args.Contains("--prepare"))await db.Database.MigrateAsync();
     if(args.Contains("--prepare")||demo)await Setup.Seed(db,demo);
     if(args.Contains("--bootstrap")){await Setup.Bootstrap(scope.ServiceProvider,cfg);return;}
+    if(args.Contains("--reset-staff-password")){await Setup.ResetStaffPassword(scope.ServiceProvider,cfg);return;}
     if(args.Contains("--enroll-mfa")){await Setup.EnrollAuthenticator(scope.ServiceProvider,cfg);return;}
     if(args.Contains("--prepare"))return;
 }

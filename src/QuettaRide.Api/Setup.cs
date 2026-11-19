@@ -95,6 +95,36 @@ public static class Setup
         user=new IdentityUser(name);Check(await users.CreateAsync(user,password));Check(await users.AddToRoleAsync(user,"Administrator"));
         await transaction.CommitAsync();
     }
+    public static async Task ResetStaffPassword(IServiceProvider services, IConfiguration config)
+    {
+        var username = Rules.Required(config["Bootstrap:User"]);
+        var password = Console.ReadLine();
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("A new password is required.");
+
+        var users = services.GetRequiredService<UserManager<IdentityUser>>();
+        var db = services.GetRequiredService<RideDb>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await WriteFilter.Lock(db);
+        var user = await users.FindByNameAsync(username);
+        if (user == null || !await users.IsInRoleAsync(user, "Administrator"))
+            throw new InvalidOperationException("Administrator account does not exist.");
+        if (user.LockoutEnd == DateTimeOffset.MaxValue)
+            throw new InvalidOperationException("This staff account has been disabled.");
+
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        Check(await users.ResetPasswordAsync(user, token, password));
+        Check(await users.ResetAccessFailedCountAsync(user));
+        if (user.LockoutEnd != null)
+            Check(await users.SetLockoutEndDateAsync(user, null));
+        if (!await users.CheckPasswordAsync(user, password))
+            throw new InvalidOperationException("Password verification failed.");
+
+        db.Add(new Audit { Actor = "VPS operator", Action = "Reset staff password", Subject = user.Id,
+            Reason = "Account recovery", At = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
     public static async Task EnrollAuthenticator(IServiceProvider sp,IConfiguration cfg)
     {
         if(Console.IsInputRedirected||Console.IsOutputRedirected)
