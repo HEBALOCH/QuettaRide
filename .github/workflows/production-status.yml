@@ -27,6 +27,27 @@ jobs:
             [[ $code == 200 ]] || ok=false
           done
           "$ok"
+      - name: Report live staff sign-in fields
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 15 'https://ride.sarpadi.com/admin/login' > "$RUNNER_TEMP/staff-login.html"
+          python3 - "$RUNNER_TEMP/staff-login.html" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import sys
+
+          class LoginFields(HTMLParser):
+              def handle_starttag(self, tag, attributes):
+                  name = dict(attributes).get("name")
+                  if tag == "input" and name in {"user", "password", "code"}:
+                      fields.add(name)
+
+          fields = set()
+          LoginFields().feed(Path(sys.argv[1]).read_text())
+          print("Live sign-in fields:", ", ".join(sorted(fields)))
+          if not {"user", "password"} <= fields:
+              raise SystemExit("Live staff sign-in form is missing username or password")
+          PY
       - name: Check the Quetta Ride release on the VPS
         env:
           VPS_HOST: ${{ vars.VPS_HOST || '187.77.114.126' }}
@@ -60,6 +81,7 @@ jobs:
           if test -n "$db_id"; then
             docker exec -i "$db_id" psql -X -At -v ON_ERROR_STOP=1 -U postgres -d QRDB <<'SQL'
           SELECT 'MFA-enrolled staff: ' || count(*) FROM "AspNetUsers" WHERE "TwoFactorEnabled";
+          SELECT 'Pilot administrator available: ' || EXISTS (SELECT 1 FROM "AspNetUsers" u JOIN "AspNetUserRoles" ur ON ur."UserId" = u."Id" JOIN "AspNetRoles" r ON r."Id" = ur."RoleId" WHERE u."NormalizedUserName" = 'AYAZ.NOOR' AND r."NormalizedName" = 'ADMINISTRATOR' AND (NOT u."LockoutEnabled" OR u."LockoutEnd" IS NULL OR u."LockoutEnd" <= now()));
           SQL
           fi
           if test -d "$HOME/quetta-ride/releases"; then
