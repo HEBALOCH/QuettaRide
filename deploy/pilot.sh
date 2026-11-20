@@ -51,3 +51,13 @@ curl -fsS --retry 20 --retry-all-errors --retry-delay 2 --max-time 8 \
 mv -f -- "$pending" "$live"
 trap - EXIT
 printf '\nCustomer test code: %s\nRider test code: %s\nExpires (UTC): %s\n' "$customer" "$rider" "$expires"
+python3 - "$live" <<'PY'
+import hashlib
+import hmac
+import sys
+from pathlib import Path
+values = dict(line.split("=", 1) for line in Path(sys.argv[1]).read_text().splitlines())
+key = bytes.fromhex(values["TESTING_CUSTOMER_HASH"] + values["TESTING_RIDER_HASH"])
+share = hmac.new(key, b"QuettaRide/pilot-share/v1", hashlib.sha256).hexdigest()
+print("Share this test page: https://ride.sarpadi.com/test#" + share)
+PY

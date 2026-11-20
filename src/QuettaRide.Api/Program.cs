@@ -51,6 +51,11 @@ builder.Services.AddHttpClient("providers",o=>o.Timeout=TimeSpan.FromSeconds(12)
 builder.Services.AddScoped<Rides>();builder.Services.AddScoped<Accounts>();
 builder.Services.AddRateLimiter(o=>o.AddPolicy("shared-location",ctx=>RateLimitPartition.GetFixedWindowLimiter(
     ctx.Connection.RemoteIpAddress?.ToString()??"local",_=>new FixedWindowRateLimiterOptions{PermitLimit=120,Window=TimeSpan.FromMinutes(1)})));
+builder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("guest-codes", options=>
+{
+    options.PermitLimit = 120;
+    options.Window = TimeSpan.FromMinutes(1);
+}));
 builder.Services.AddMemoryCache();builder.Services.AddScoped<PickupRoute>();
 if(demo){builder.Services.AddScoped<IRoutes,LocalMaps>();builder.Services.AddScoped<IAddresses,LocalMaps>();}
 else{builder.Services.AddScoped<IRoutes,GoogleMaps>();builder.Services.AddScoped<IAddresses,GoogleMaps>();}
@@ -100,6 +105,7 @@ if (testingGateway && !demo) app.MapReverseProxy();
 app.UseStaticFiles();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
+app.MapGet("/test", TestPage.Render);
 // Serve only explicitly named installation packages.
 foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk", "QuettaRide-Customer-Test.apk", "QuettaRide-Rider-Test.apk" })
 {
@@ -127,7 +133,10 @@ api.MapPost("/auth/request",(PhoneRequest r,Accounts a)=>a.Request(r)).RequireRa
 api.MapPost("/auth/verify",(CodeRequest r,Accounts a)=>a.Verify(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/refresh",(RefreshRequest r,Accounts a)=>a.Refresh(r)).RequireRateLimiting("phone");
 if (deviceTesting)
+{
+    app.MapPost("/api/testing/guest", PilotGuest.Issue).RequireRateLimiting("guest-codes");
     api.MapPost("/testing/device", (TestSignIn request, Accounts accounts) => accounts.TestSignIn(request)).RequireRateLimiting("phone");
+}
 MobileEndpoints.Map(api,root);
 Commutes.Map(api);
 Shops.Map(api);

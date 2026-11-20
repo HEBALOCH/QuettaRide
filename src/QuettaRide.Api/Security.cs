@@ -39,13 +39,9 @@ public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactor
 
     public async Task<IResult> TestSignIn(TestSignIn req)
     {
-        var expected = config[req.Role == "Partner" ? "Testing:RiderInviteHash" : "Testing:CustomerInviteHash"];
-        if (req.Invite is not { Length: > 0 and <= 128 } || expected is not { Length: 64 } ||
-            !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected),
-                SHA256.HashData(Encoding.UTF8.GetBytes(req.Invite.Trim()))))
-            throw new RuleError("Enter your private testing code.", 403);
         if (req.Role is not ("Customer" or "Partner") || req.Secret is not { Length: 64 } || !req.Secret.All(Uri.IsHexDigit))
             throw new RuleError("Invalid test device.", 400);
+        var expected = PilotGuest.BindingKey(config, req.Role, req.Invite);
         var device = TestDevice.Identify(req.Role, req.Secret);
         // WriteFilter wraps enrollment and session issuance in one SQLite transaction.
         var deviceId = device.Id.ToString("N");

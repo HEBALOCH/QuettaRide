@@ -1,5 +1,7 @@
 """Exercise the two APK roles against the isolated device-testing API."""
 import datetime
+import hashlib
+import hmac
 from decimal import Decimal, ROUND_CEILING
 import json
 import os
@@ -47,8 +49,8 @@ request("/api/testing/device", {"role": "Customer", "secret": secrets.token_hex(
 request("/testing/admin/login", expected=404)
 request("/testing/api/auth/request", {"role": "Customer", "phone": "03000000001"}, expected=400)
 
-def login(role):
-    proof = {"role": role, "secret": secrets.token_hex(32), "invite": os.environ["QR_TEST_RIDER_INVITE" if role == "Partner" else "QR_TEST_CUSTOMER_INVITE"]}
+def login(role, invite):
+    proof = {"role": role, "secret": secrets.token_hex(32), "invite": invite}
     session = api("testing/device", proof)
     again = api("testing/device", proof)
     assert session["accountId"] == again["accountId"]
@@ -57,7 +59,29 @@ def login(role):
 
 request("/testing/api/testing/device", {"role": "Partner", "secret": secrets.token_hex(32), "invite": "invalid"}, expected=403)
 request("/testing/api/testing/device", {"role": "Partner", "secret": secrets.token_hex(32), "invite": os.environ["QR_TEST_CUSTOMER_INVITE"]}, expected=403)
-customer, rider = login("Customer"), login("Partner")
+owner_customer = os.environ["QR_TEST_CUSTOMER_INVITE"]
+owner_rider = os.environ["QR_TEST_RIDER_INVITE"]
+login("Customer", owner_customer)
+login("Partner", owner_rider)
+
+with urllib.request.urlopen(urllib.request.Request(base + "/test", headers=headers)) as page:
+    html = page.read().decode()
+    for name in ("Customer", "Rider"):
+        assert f'/downloads/QuettaRide-{name}-Test.apk' in html
+    assert owner_customer not in html and owner_rider not in html
+
+key = b"".join(hashlib.sha256(code.encode()).digest() for code in (owner_customer, owner_rider))
+share = hmac.digest(key, b"QuettaRide/pilot-share/v1", "sha256").hex()
+guest_request = {"share": share, "browser": secrets.token_hex(12)}
+request("/api/testing/guest", guest_request, expected=404)
+request("/testing/api/testing/guest", dict(guest_request, share="0"*64), expected=403)
+first = api("testing/guest", guest_request)
+assert first == api("testing/guest", guest_request)
+friend = api("testing/guest", dict(guest_request, browser=secrets.token_hex(12)))
+assert len({first["customer"], first["rider"], friend["customer"], friend["rider"]}) == 4
+request("/testing/api/testing/device", {"role": "Partner", "secret": secrets.token_hex(32), "invite": first["customer"]}, expected=403)
+customer = login("Customer", first["customer"])
+rider = login("Partner", friend["rider"])
 places = api("places?q=", token=customer)
 station = next(p for p in places if p["name"] == "Quetta Railway Station")
 market = next(p for p in places if p["name"] == "Liaquat Bazaar")
