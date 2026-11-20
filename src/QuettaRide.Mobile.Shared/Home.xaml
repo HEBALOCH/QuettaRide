@@ -31,6 +31,7 @@
                 <Path Data="M 13,32 C 16,27 27,29 23,23" Stroke="#F3C463" StrokeThickness="2.2" StrokeLineCap="Round"/>
                 <Ellipse Fill="#F3C463" WidthRequest="5" HeightRequest="5" HorizontalOptions="Start" VerticalOptions="Start" Margin="26,6,0,0"/>
             </Grid>
+            <Button x:Name="MenuButton" Text="☰" TextColor="White" FontSize="24" Padding="0" WidthRequest="48" MinimumHeightRequest="48" CornerRadius="12" BackgroundColor="#175649" Clicked="OpenMenu" IsVisible="False"/>
             <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
                 <Label x:Name="Brand" FontSize="20" FontAttributes="Bold" TextColor="White"/>
                 <Label x:Name="BrandRole" FontSize="12" TextColor="#CCE1D2"/>
@@ -59,6 +60,13 @@
                 <Button x:Name="AccountTab" ImageSource="tab_account" Grid.Column="2" Style="{StaticResource TabButton}" Clicked="OpenAccount"/>
             </Grid>
         </Border>
+        <Button x:Name="RideAlert" Grid.Row="1" VerticalOptions="Start" Margin="12,6" CornerRadius="14" BackgroundColor="#175649" TextColor="White" MinimumHeightRequest="48" TextTransform="None" LineBreakMode="WordWrap" Clicked="OpenAlert" IsVisible="False"/>
+        <Grid x:Name="Drawer" Grid.RowSpan="4" IsVisible="False" BackgroundColor="#990E211A">
+            <BoxView BackgroundColor="Transparent"><BoxView.GestureRecognizers><TapGestureRecognizer Tapped="CloseMenu"/></BoxView.GestureRecognizers></BoxView>
+            <ScrollView HorizontalOptions="Start" WidthRequest="272" BackgroundColor="{AppThemeBinding Light=#FFFBF2, Dark=#192D26}">
+                <VerticalStackLayout x:Name="MenuItems" Padding="18,24" Spacing="10"/>
+            </ScrollView>
+        </Grid>
         <BoxView x:Name="RestrictionTint" Grid.RowSpan="4" InputTransparent="True" IsVisible="False" Color="#50CE162B" />
         <Border x:Name="RestrictionBanner" Grid.Row="1" VerticalOptions="Start" IsVisible="False" InputTransparent="True"
                 StrokeThickness="0" BackgroundColor="#A20F24" Padding="18,12">

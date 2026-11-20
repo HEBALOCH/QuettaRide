@@ -127,7 +127,8 @@ api.MapGet("/info",async(RideDb db)=>{
     var prefs=await db.Set<OperationsPreferences>().FindAsync(1);
     var switches=await db.Set<ServiceSwitch>().ToDictionaryAsync(x=>x.Code,x=>x.Enabled);
     var rates=await ServicePricing.Catalog(cfg,db);
-    return new{development=demo,features=switches,vehicleRates=rates.Where(rate=>switches.GetValueOrDefault(rate.VehicleType,true)).ToArray(),serverTime=DateTime.UtcNow,supportPhone=prefs?.SupportPhone??cfg["Support:Phone"],supportHours=prefs?.SupportHours??cfg["Support:Hours"]};
+    var channels=await db.Set<RideChannels>().FindAsync(1)??new RideChannels();
+    return new{supportWhatsApp=channels.WhatsApp,paymentChannels=new{channels.JazzCash,channels.Easypaisa,channels.Bank},development=demo,features=switches,vehicleRates=rates.Where(rate=>switches.GetValueOrDefault(rate.VehicleType,true)).ToArray(),serverTime=DateTime.UtcNow,supportPhone=prefs?.SupportPhone??cfg["Support:Phone"],supportHours=prefs?.SupportHours??cfg["Support:Hours"]};
 });
 api.MapPost("/auth/request",(PhoneRequest r,Accounts a)=>a.Request(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/verify",(CodeRequest r,Accounts a)=>a.Verify(r)).RequireRateLimiting("phone");
@@ -153,7 +154,16 @@ public sealed class WriteFilter : IEndpointFilter
         if(HttpMethods.IsGet(c.HttpContext.Request.Method))return await next(c);
         var db=c.HttpContext.RequestServices.GetRequiredService<RideDb>();
         await using var tx=await db.Database.BeginTransactionAsync();
-        await Lock(db);var result=await next(c);await db.SaveChangesAsync();await tx.CommitAsync();return result;
+        await Lock(db);var result=await next(c);
+        var updates=db.ChangeTracker.Entries<Notice>().Where(e=>e.State==EntityState.Added && e.Entity.Kind!="Location").Select(e=>e.Entity).ToArray();
+        await db.SaveChangesAsync();await tx.CommitAsync();
+        if(updates.Length>0){
+            var hub=c.HttpContext.RequestServices.GetRequiredService<IHubContext<RideHub>>();
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            try {await Task.WhenAll(updates.Select(n=>hub.Clients.User(n.AccountId.ToString()).SendAsync("refresh",new{eventId=n.Id,kind=n.Kind,tripId=n.TripId},timeout.Token)));}
+            catch(Exception e) when(e is not OutOfMemoryException){c.HttpContext.RequestServices.GetRequiredService<ILogger<WriteFilter>>().LogDebug("Live update deferred to dispatch.");}
+        }
+        return result;
     }
     // All dispatch/booking writers share a PostgreSQL transaction lock in the initial deployment.
     public static async Task Lock(RideDb db){if(db.Database.IsNpgsql())await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(81882100)");}

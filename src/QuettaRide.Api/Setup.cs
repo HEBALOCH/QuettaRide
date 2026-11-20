@@ -12,6 +12,7 @@ public static class Setup
     {
         if(await db.Database.EnsureCreatedAsync())return;
         await using var transaction=await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync(Rides.BookingSqlite);
         if(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM pragma_table_info('Quote') WHERE name='FareBasisJson'").SingleAsync()==0)
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Quote\" ADD COLUMN \"FareBasisJson\" TEXT;");
         if(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM pragma_table_info('Trip') WHERE name='CustomerChooses'").SingleAsync()==0)

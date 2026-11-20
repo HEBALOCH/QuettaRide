@@ -59,6 +59,15 @@ public static partial class AdminEndpoints
             if(hours.Length>160||phone!=""&&hours=="")throw new RuleError("Enter staffed hours for this number.",400);
             var row=await db.Set<OperationsPreferences>().FindAsync(1);
             if(row==null){row=new(){Id=1};db.Add(row);}
+            var channels=await db.Set<RideChannels>().FindAsync(1);
+            if(channels==null){channels=new(){Id=1};db.Add(channels);}
+            if(f.ContainsKey("whatsapp")){
+                var wa=f["whatsapp"].ToString().Trim();
+                if(wa!=""&&!System.Text.RegularExpressions.Regex.IsMatch(wa,@"^\+[1-9][0-9]{7,14}$"))throw new RuleError("Use an international WhatsApp number.",400);
+                channels.WhatsApp=wa;
+                string ReadChannel(string key){var value=f[key].ToString().Trim();return value.Length<=400?value:throw new RuleError("Keep payment instructions under 400 characters.",400);}
+                channels.JazzCash=ReadChannel("jazzcash");channels.Easypaisa=ReadChannel("easypaisa");channels.Bank=ReadChannel("bank");
+            }
             row.SupportPhone=phone;row.SupportHours=hours;row.PushEnabled=f.ContainsKey("push");
             Audit(db,ctx.User,"Updated contact and alerts","Operations","Saved");
             return Results.Redirect("/admin/operations");

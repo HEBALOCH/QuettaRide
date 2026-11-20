@@ -51,7 +51,9 @@ public partial class Home
         var heading = Copy(title, 32, true);
         heading.Margin = new Thickness(0, 0, 0, 3);
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
-        Body.Add(heading);
+        if(!(view=="home" && !Partner && trip==null))Body.Add(heading);
+        MenuButton.IsVisible=api.LoggedIn;
+        Drawer.IsVisible=false;
         Feedback("");
         Tabs.IsVisible = api.LoggedIn && view is not ("login" or "code");
         bool inHistory = view == "history" || view == "detail" && detailFromHistory;
@@ -239,7 +241,7 @@ public partial class Home
         Button(destination == null ? L("Back to ride", "سواری پر واپس") : L("Back", "واپس"), backTarget, true);
     }
 
-    void Route(JsonNode? q)
+    void Route(JsonNode? q, bool adjustable = false)
     {
         var content = new VerticalStackLayout { Spacing = 12 };
         void Stop(string label, string place, bool first)
@@ -261,11 +263,13 @@ public partial class Home
         content.Add(new BoxView { HeightRequest = 1, Color = C("#497163") });
         var fare = new FlexLayout { Direction = FlexDirection.Row, Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Center, JustifyContent = FlexJustify.SpaceBetween };
         var price = new VerticalStackLayout { Spacing = 2, Margin = new Thickness(0, 0, 8, 0) };
-        price.Add(new Label { Text = L("Fare", "کرایہ"), FontSize = 14, TextColor = C("#E5F0E8") });
-        price.Add(new Label { Text = q.Money("fare"), FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = C("#F8D487") });
+        price.Add(new Label { Text = adjustable ? L("Your fare offer", "آپ کے کرایے کی پیشکش") : L("Fare", "کرایہ"), FontSize = 14, TextColor = C("#E5F0E8") });
+        var amount = new Label { Text = q.Money("fare"), FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = C("#F8D487") };
+        price.Add(amount);
         fare.Add(price);
         fare.Add(new Label { Text = q.Str("serviceType")=="Rental"?q.Money("hourlyRatePaisa")+L(" per hour"," فی گھنٹہ"):$"{q.Num("metres") / 1000:F1} {L("km", "کلومیٹر")} · {Math.Ceiling(q.Num("seconds") / 60)} {L("min", "منٹ")}", FontSize = 15, TextColor = Colors.White });
         content.Add(fare);
+        if (adjustable) content.Add(FareControls(q!, amount));
         Body.Add(new Border { Content = content, BackgroundColor = C("#164C3D"), StrokeThickness = 0, Padding = new Thickness(18, 16), StrokeShape = new RoundRectangle { CornerRadius = 19 } });
         if (q.Str("provider").StartsWith("Google", StringComparison.Ordinal))
             Text(L("Google Maps motorcycle routes are in beta. Check local road conditions.", "گوگل میپس کے موٹر سائیکل راستے آزمائشی ہیں۔ مقامی سڑک کے حالات دیکھیں۔"), 13);

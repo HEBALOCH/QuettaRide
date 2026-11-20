@@ -71,6 +71,7 @@ public partial class Home
 
     void ShowOffer(JsonNode offer)
     {
+        Section(L("Ride request","سواری کی درخواست")+" · "+offer.Str("customerName"));
         Route(offer);
         Approach(offer);
         var remaining = DateTimeOffset.Parse(offer.Str("expires")) - DateTimeOffset.Parse(offer.Str("serverTime"));
@@ -157,7 +158,14 @@ public partial class Home
         var quote = ride["quote"]!;
         var id = ride.Str("id");
         var state = ride.Str("state");
+        if(state is "Cancelled" or "NoRiderFound"){
+            Card(Stat(L("Trip amount due","سفر کی واجب الادا رقم"),"PKR 0"),Caption(quote.Str("pickup")+" → "+quote.Str("destination")));
+            if(!Partner && CustomerSelects(ride) && state=="NoRiderFound")SearchEnded(ride);
+            return;
+        }
         TripProgress(id, state);
+        if(!Partner && state=="Searching" && quote.Num("offerStepPaisa")>0)PendingFare(ride);
+        if(ride.Str("passengerName").Length>0)Card(Stat(L("Passenger","مسافر"),ride.Str("passengerName")));
         if (ChoosingRider(ride) && screen == "home" && riderResponses != null)
             ShowRiderResponses(ride, riderResponses);
         else
@@ -169,6 +177,9 @@ public partial class Home
         if (state is "Assigned" or "Arrived" or "InProgress")
         {
             ShowTripMap(quote, ride["position"], id,state);
+            Link(L("Ride chat","سفر کی چیٹ"),L("Message the booker or rider","بک کرنے والے یا رائیڈر کو پیغام دیں"),()=>OpenChat(id));
+            if(Partner && ride.Str("passengerPhone").Length>0)
+                Link(L("Call passenger","مسافر کو کال کریں"),ride.Str("passengerName"),()=>Dial(ride.Str("passengerPhone")));
         }
         if (state != "Completed" && ride["payment"].Str("method") == "Company")
             Card(Stat(L("Fare billed to", "کرایہ ادا کرے گا"), ride["payment"].Str("companyName")));
@@ -299,7 +310,9 @@ public partial class Home
             Card(Stat(L("Paid by wallet", "والیٹ سے ادا شدہ"),ride["quote"].Money("fare")));
         else if (ride["cash"] is JsonNode cash)
             Card(Stat(L("Cash collected", "وصول شدہ نقدی"), cash.Money("collected")), Caption(TripDate(cash.Str("created"))));
-        else if (Partner && ride["customerChooses"]?.GetValue<bool>() == true)
+        else if (Partner && ride.Str("paymentChoice") is {Length:>0} online && online!="Cash")
+            Card(Stat(L("Online payment pending","آن لائن ادائیگی باقی ہے"),PaymentLabel(online)),Caption(L("No cash to collect.","نقد رقم وصول نہ کریں۔")));
+        else if (Partner && (CustomerSelects(ride) || (ride["quote"]?["fareDetails"]).Num("customerAdjustmentPaisa") != 0))
             Button(L("Confirm cash received", "نقد وصولی کی تصدیق کریں") + " · " + ride["quote"].Money("fare"),
                 () => UpdateTrip(id, "cash", amount: (long)ride["quote"].Num("fare")));
         else if (Partner)
@@ -321,6 +334,9 @@ public partial class Home
         }
         else
         {
+            string source=ride.Str("paymentChoice");
+            if(source is "JazzCash" or "Easypaisa" or "Bank")
+                Link(L("Fund wallet","والیٹ میں رقم جمع کریں"),PaymentLabel(source),()=>Funding(source,id));
             Button(L("Pay fare from wallet", "والیٹ سے کرایہ ادا کریں"), async () =>
             {
                 if (!await DisplayAlertAsync(L("Pay fare", "کرایہ ادا کریں"),ride["quote"].Money("fare"),
@@ -331,15 +347,7 @@ public partial class Home
               Notice(L("Awaiting payment confirmation", "ادائیگی کی تصدیق باقی ہے"));
         }
 
-        if (!Partner)
-            Button(L("Rate ride", "سفر کی درجہ بندی"), async () =>
-            {
-                var answer = await DisplayActionSheetAsync(L("Rate your ride in stars", "اپنے سفر کو ستارے دیں"),
-                    L("Back", "واپس"), null, "5", "4", "3", "2", "1");
-                if (!int.TryParse(answer, out int stars)) return;
-                await api.Call("customer/trips/" + id + "/rating", new { message = "", stars });
-                Feedback(L("Rating saved", "درجہ بندی محفوظ ہوگئی"));
-            }, secondary: true);
+        if (!Partner)RatingForm(id);
     }
 
     string TripDate(string raw)
@@ -442,6 +450,7 @@ public partial class Home
                 ("photo", L("Rider photo", "رائیڈر کی تصویر")) })
                 Button(L("Upload ", "جمع کریں · ") + title, () => SubmitDocument(kind), secondary: true);
         }
+        Link(L("Contact us","ہم سے رابطہ کریں"),L("Call or WhatsApp support","کال یا واٹس ایپ سپورٹ"),ContactUs);
         Section(L("Support", "مدد"));
         if (info.Str("supportPhone").Length > 0)
             Link(L("Call support", "مدد کے لیے کال کریں"), info.Str("supportHours"), () => Dial(info.Str("supportPhone")));

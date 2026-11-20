@@ -224,9 +224,10 @@ def journey(folder):
             _, places=api("places?q=",token=customer)
             route={"pickup":places[0],"destination":places[1]}
             api("customer/quotes",dict(route,destination={"lat":0,"lng":0,"name":"Outside"}),customer,ok=(422,))
-            def book():
+            def book(guest=False):
                 _, q=api("customer/quotes",route,customer)
                 b={"quoteId":q["id"],"operation":str(uuid.uuid4()),"note":"Station gate"}
+                if guest:b["passenger"]={"name":"Family passenger","phone":"03012345678"}
                 results=parallel([lambda:api("customer/book",b,customer)[1] for _ in range(2)])
                 assert results[0]["id"]==results[1]["id"]
                 return results[0]["id"],q
@@ -235,8 +236,20 @@ def journey(folder):
                 return o if all(o) else None
             def accept(r, o):
                 return api("partner/offers/"+o["id"],{"accept":True},r,ok=(200,409))
-            trip,q=book()
+            trip,q=book(guest=True)
             os1=poll(offers)
+            farePath="customer/trips/"+trip+"/fare"
+            first=q["fare"]
+            api(farePath,{"version":0,"fare":first+1},customer,ok=(400,))
+            api(farePath,{"version":0,"fare":first+500},customer)
+            api(farePath,{"version":0,"fare":first+500},customer,ok=(409,))
+            for i in range(2):assert accept(riders[i],os1[i][0])[0]==409
+            raised=poll(offers)
+            assert all(x[0]["fare"]==first+500 and "passengerPhone" not in x[0] for x in raised)
+            api(farePath,{"version":1,"fare":first},customer)
+            os1=poll(offers)
+            assert all(x[0]["fare"]==first for x in os1)
+            api("trips/"+trip+"/chat",token=customer,ok=(404,))
             admin.page("/admin/settings")
             admin.page("/admin/fare",{"base":25000,"km":5500,"min":25000,"bps":1800},302)
             assert api("trips/"+trip,token=customer)[1]["quote"]["fare"]==q["fare"]
@@ -249,6 +262,17 @@ def journey(folder):
             assert api("active",token=rider)[1]["trip"]["id"]==trip
             assert api(path,token=rider)[1]["pin"] is None
             api(path,token=loser,ok=(404,))
+            family=api(path,token=rider)[1]
+            assert family["passengerName"]=="Family passenger" and family["passengerPhone"].endswith("3012345678")
+            api(farePath,{"version":2,"fare":first+500},customer,ok=(409,))
+            chat=path+"/chat"
+            message={"operation":str(uuid.uuid4()),"text":"Waiting at the gate"}
+            assert api(chat,message,customer)[1]==api(chat,message,customer)[1]
+            api(chat,dict(message,text="Changed text"),customer,ok=(409,))
+            api(chat,token=loser,ok=(404,))
+            assert [m["text"] for m in api(chat,token=rider)[1]["messages"]]==[message["text"]]
+            assert api(chat,token=rider)[1]["messages"][0]["mine"] is False
+            api(chat,{"operation":str(uuid.uuid4()),"text":"I can see you"},rider)
             api(path,{"action":"arrive"},rider)
             api(path,{"action":"start","pin":"bad"},rider,ok=(400,))
             api(path,{"action":"start","pin":"bad"},rider,ok=(429,))
@@ -260,6 +284,8 @@ def journey(folder):
             def cash():return api(path,{"action":"cash","amount":q["fare"],"operation":"same"},rider)
             parallel([cash,cash])
             receipt=api(path,token=customer)[1]
+            assert not api(chat,token=customer)[1]["canSend"]
+            api(chat,{"operation":str(uuid.uuid4()),"text":"Trip ended"},customer,ok=(409,))
             assert receipt["cash"]["collected"]==q["fare"]
             assert api("partner/earnings",token=rider)[1]["due"]==q["commission"]
             _, ticket=api(path+"/support",{"message":"Please check this receipt"},customer)
@@ -369,7 +395,7 @@ def journey(folder):
             api("account/close",proof,riders[0])
             api("me",token=riders[0],ok=(401,))
             admin.page("/admin/doc/"+photo_id,expected=404)
-            assert {item["id"] for item in api("history",token=customer)[1]}.issuperset({trip,following})
+            assert {item["id"] for item in api("history",token=customer)[1]}.isdisjoint({trip,following})
             area=Forms(admin.page("/admin/settings")).fields("/admin/area")
             area.pop("enabled",None)
             admin.page("/admin/area",area,302)

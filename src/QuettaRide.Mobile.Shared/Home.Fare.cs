@@ -4,7 +4,52 @@ namespace QuettaRide.Mobile;
 
 public partial class Home
 {
-    void FareDetails(JsonNode? quote)
+    long? offeredFarePaisa;
+
+    View FareControls(JsonNode quote, Label amount)
+    {
+        long original = (long)quote.Num("fare");
+        long step = (long)quote.Num("offerStepPaisa");
+        long minimum = Math.Max(1, (long)quote["fareDetails"].Num("minimumOfferPaisa"));
+        long maximum = (long)quote.Num("maximumOfferPaisa");
+        long selected = offeredFarePaisa ?? original;
+        var row = new HorizontalStackLayout { Spacing = 12 };
+        var minus = StepButton("−", L("Decrease fare", "کرایہ کم کریں"));
+        var plus = StepButton("+", L("Increase fare", "کرایہ بڑھائیں"));
+        minus.Clicked += (_, _) => Change(-step);
+        plus.Clicked += (_, _) => Change(step);
+        row.Add(minus);
+        row.Add(plus);
+        Refresh();
+        return row;
+
+        Button StepButton(string sign, string description)
+        {
+            var button = new Button { Text = $"{sign}{step / 100m:0.##}", MinimumWidthRequest = 70, MinimumHeightRequest = 48,
+                BackgroundColor = C("#F6E5C3"), TextColor = C("#513F22"), CornerRadius = 15, FontAttributes = FontAttributes.Bold };
+            SemanticProperties.SetDescription(button, $"{description} · PKR {step / 100m:0.##}");
+            return button;
+        }
+
+        void Change(long change)
+        {
+            if (busy || selected + change < minimum || selected + change > maximum) return;
+            selected += change;
+            offeredFarePaisa = selected == original ? null : selected;
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            amount.Text = $"PKR {selected / 100m:0.##}";
+            minus.IsEnabled = selected - step >= minimum && selected - step <= maximum;
+            plus.IsEnabled = selected + step <= maximum;
+            minus.Opacity = minus.IsEnabled ? 1 : .45;
+            plus.Opacity = plus.IsEnabled ? 1 : .45;
+        }
+    }
+
+    void FareDetails(JsonNode? quote, bool reviewingOffer = false)
     {
         if (quote == null || quote.Str("serviceType") != "Ride") return;
         string fare = quote.Money("fare");
@@ -16,7 +61,7 @@ public partial class Home
         string km = (quote.Num("metres") / 1000).ToString("0.##");
         string min = (quote.Num("seconds") / 60).ToString("0.#");
         var summary = new List<View> {
-            Stat(L("Fixed trip fare", "سفر کا طے شدہ کرایہ"), fare),
+            Stat(reviewingOffer ? L("Estimated fare", "تخمینی کرایہ") : L("Fixed trip fare", "سفر کا طے شدہ کرایہ"), fare),
             Caption(L("Base", "بنیادی کرایہ") + " " + basis.Money("basePaisa") + " · " + km + " km × " + basis.Money("perKmPaisa"))
         };
         if (basis.Num("perMinutePaisa")>0)
@@ -25,7 +70,9 @@ public partial class Home
             L("Round up to", "راؤنڈنگ") + " " + basis.Money("roundingPaisa")));
         if (basis.Num("vehicleMultiplierBps")!=10000)
             summary.Add(Caption(L("Vehicle rate", "گاڑی کی شرح") + " × " + (basis.Num("vehicleMultiplierBps") / 10000).ToString("0.##")));
-        var discount = (basis.Num("beforeDiscountPaisa")-quote.Num("fare"))/100;
+        var adjustment = basis.Num("customerAdjustmentPaisa");
+        if (adjustment != 0) summary.Add(Caption(L("Customer adjustment", "صارف کی تبدیلی") + $" · PKR {adjustment / 100:+0.##;-0.##}"));
+        var discount = (basis.Num("beforeDiscountPaisa")-quote.Num("fare")+adjustment)/100;
         if (discount>0) summary.Add(Caption(L("Discount", "رعایت") + " · PKR " + discount.ToString("0.##")));
         Card(summary.ToArray());
     }

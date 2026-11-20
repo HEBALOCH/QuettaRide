@@ -25,7 +25,7 @@ public partial class Home : ContentPage
     public Home()
     {
         InitializeComponent();
-        live = new LiveUpdates(() => _ = Poll());
+        live = new LiveUpdates((id,kind,ride) => _ = OnLiveNotice(id,kind,ride));
         SetLanguage();
         Start("loading", L("Opening Quetta Ride", "کوئٹہ رائیڈ کھل رہی ہے"));
         Loading();
@@ -84,6 +84,7 @@ public partial class Home : ContentPage
 #endif
     protected override bool OnBackButtonPressed()
     {
+        if(Drawer.IsVisible){Drawer.IsVisible=false;return true;}
         if (busy) return true;
         if (screen == "code") { Login(); return true; }
         if (api.LoggedIn && screen is not ("home" or "loading"))
@@ -97,10 +98,11 @@ public partial class Home : ContentPage
     async Task Poll()
     {
         var receipt = screen == "detail" ? pendingReceiptId : null;
-        if (!visible || busy || (screen != "home" && receipt == null) || !updates.Wait(0)) return;
+        if (!visible || busy || (screen != "home" && screen!="chat" && receipt == null) || !updates.Wait(0)) return;
         try
         {
-            if (receipt != null) await RefreshPendingReceipt(receipt);
+            if(screen=="chat")await RefreshChat();
+            else if (receipt != null) await RefreshPendingReceipt(receipt);
             else await Dashboard(false);
         }
         catch (Exception ex)
@@ -143,6 +145,7 @@ public partial class Home : ContentPage
     void SetLanguage()
     {
         FlowDirection = ur ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        SemanticProperties.SetDescription(MenuButton,L("Open menu","مینو کھولیں"));
         Brand.Text = L("Quetta Ride", "کوئٹہ رائیڈ");
         BrandRole.Text = Partner ? L("Rider partner", "رائیڈر پارٹنر") : L("Rides & deliveries", "سواریاں اور ترسیل");
         Language.Text = ur ? "English" : "اردو";
@@ -196,6 +199,8 @@ public partial class Home : ContentPage
 
     void Login()
     {
+        ClearPassenger();pickup=destination=null;note=chatId=chatOperation=chatPendingText="";
+        seenNotices.Clear();++alertGeneration;RideAlert.IsVisible=Drawer.IsVisible=false;
         ResetBatchDraft();
         live.Stop();
         if (RideClient.TestingBuild) { TestLogin(); return; }
@@ -296,8 +301,8 @@ public partial class Home : ContentPage
         if (trip != null) Preferences.Set(resumeKey, trip.Str("id"));
         else if (Preferences.Get(resumeKey, "") is { Length: > 0 } last)
         {
-            if (!Partner) { detailFromHistory = false; await Details(last); Preferences.Remove(resumeKey); return; }
-            Preferences.Remove(resumeKey);
+            try { detailFromHistory = false; await Details(last); Preferences.Remove(resumeKey); return; }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { Preferences.Remove(resumeKey); }
         }
         // The server clock changes on every response. Trip controls only need redrawing when data changes.
         trip?.AsObject().Remove("serverTime");

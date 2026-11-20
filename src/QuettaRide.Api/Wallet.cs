@@ -54,9 +54,9 @@ public static class Wallet
                 depositInstructions = Instructions(config), history = await entries.OrderByDescending(x=>x.Created).Take(50)
                     .Select(x=>new {x.Id,x.Kind,x.Amount,x.State,x.Created,x.TripId,x.Reference}).ToListAsync() };
         });
-        w.MapPost("/deposit", (WalletRequest r, ClaimsPrincipal u, RideDb db, IConfiguration cfg) => {
-            if (Instructions(cfg).Length == 0) throw new RuleError("Deposit instructions are unavailable.", 409);
-            return Request(db, u.Id(), "Deposit", r);
+        w.MapPost("/deposit", async (WalletRequest r, ClaimsPrincipal u, RideDb db, IConfiguration cfg) => {
+            if (Instructions(cfg).Length == 0 && !(await db.Set<RideChannels>().AnyAsync(x=>x.JazzCash!="" || x.Easypaisa!="" || x.Bank!=""))) throw new RuleError("Deposit instructions are unavailable.", 409);
+            return await Request(db, u.Id(), "Deposit", r);
         });
         w.MapPost("/withdraw", (WalletRequest r, ClaimsPrincipal u, RideDb db) => Request(db, u.Id(), "Withdrawal", r));
         w.MapPost("/trips/{id:guid}/pay", Pay).RequireAuthorization("Customer");
