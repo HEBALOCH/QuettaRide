@@ -6,6 +6,11 @@ public sealed record PickupEstimate(int Metres,int Seconds,string Provider,DateT
 
 public sealed class PickupRoute(RideDb db,IRoutes routes,IMemoryCache cache,IConfiguration config)
 {
+    public void RememberPreview(Guid quoteId,string? path)
+    {
+        if(path is {Length: >0 and <=16000}) cache.Set(("quote-road",quoteId),path,TimeSpan.FromHours(2));
+    }
+    public string? Preview(Guid quoteId)=>cache.Get<string>(("quote-road",quoteId));
     public async Task<PickupEstimate?> For(Guid rider,Quote quote)
     {
         var position=await db.Set<Position>().AsNoTracking().SingleOrDefaultAsync(p=>p.RiderId==rider);

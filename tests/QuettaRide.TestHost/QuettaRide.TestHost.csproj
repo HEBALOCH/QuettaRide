@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/QuettaRide.Mobile.Shared/PlaceSearch.cs" Link="PlaceSearch.cs" />
     <ProjectReference Include="../../src/QuettaRide.Api/QuettaRide.Api.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.10" />
   </ItemGroup>

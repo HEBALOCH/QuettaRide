@@ -30,7 +30,8 @@ internal static class VehicleRouting
             var mode=data.GetProperty("travelMode").GetString()!;
             Calls.Add(new(mode,from.GetProperty("latitude").GetDouble(),from.GetProperty("longitude").GetDouble(),
                 to.GetProperty("latitude").GetDouble(),to.GetProperty("longitude").GetDouble()));
-            var routes=Empty?Array.Empty<object>():[new{distanceMeters=mode=="DRIVE"?3000:2000,duration=mode=="DRIVE"?"270.2s":"180.1s"}];
+            Check(request.Headers.GetValues("X-Goog-FieldMask").Single().Contains("routes.polyline.encodedPolyline"),"Route shape was not requested.");
+            var routes=Empty?Array.Empty<object>():[new{distanceMeters=mode=="DRIVE"?3000:2000,duration=mode=="DRIVE"?"270.2s":"180.1s",polyline=new{encodedPolyline="verified-path"}}];
             return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{routes})};
         }
     }
@@ -64,6 +65,7 @@ internal static class VehicleRouting
             var seconds=mode=="DRIVE"?271:181;
             var provider=mode=="DRIVE"?"Driving route · Google Maps":"Google two-wheeler";
             Check(quote.Metres==metres&&quote.Seconds==seconds&&quote.Provider==provider,"Quote used the wrong route.");
+            Check(approach.Preview(quote.Id)=="verified-path","Route geometry lost between quote and trip preview.");
             // Deliberately reuse the same ID and GPS observation to distinguish the vehicle cache entries.
             var cachedQuote=new Quote{Id=sameQuoteId,VehicleType=vehicle,Pickup=pickup.Name,PickLat=pickup.Lat,PickLng=pickup.Lng};
             var eta=await approach.ForPosition(position,cachedQuote);

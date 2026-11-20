@@ -254,12 +254,15 @@ public partial class Home : ContentPage
         Button(L("Change number / resend", "نمبر تبدیل کریں یا دوبارہ بھیجیں"), () => { Login(); return Task.CompletedTask; }, true);
     }
 
+    DateTimeOffset infoChecked;
     async Task Dashboard(bool force = true)
     {
-        var currentInfo = await api.Call("info");
+        var refreshInfo=force || DateTimeOffset.UtcNow-infoChecked>TimeSpan.FromSeconds(30);
+        var currentInfo = refreshInfo ? await api.Call("info") : info;
+        if(refreshInfo)infoChecked=DateTimeOffset.UtcNow;
         var currentProfile = await api.Call("me");
         var currentTrip = (await api.Call("active"))["trip"];
-        var currentOffers = Partner ? await api.Call("partner/offers") : new JsonArray();
+        var currentOffers = Partner && currentTrip==null ? await api.Call("partner/offers") : new JsonArray();
         var currentResponses = await RiderResponses(currentTrip);
         if (currentResponses != null && currentResponses.Str("state") != currentTrip.Str("state"))
         {
@@ -269,6 +272,7 @@ public partial class Home : ContentPage
         if (!force && (busy || !visible)) return;
         info = currentInfo;
         profile = currentProfile;
+        if(!Partner){await LoadSavedPlaces();if(currentTrip==null)await RefreshKnownDevice();}
         trip = currentTrip;
         offers = currentOffers;
         SetRiderResponses(currentResponses);
@@ -297,7 +301,10 @@ public partial class Home : ContentPage
         }
         // The server clock changes on every response. Trip controls only need redrawing when data changes.
         trip?.AsObject().Remove("serverTime");
-        string next = string.Join("|", trip?.ToJsonString(), profile.ToJsonString(), offers.ToJsonString(), riderResponses?.ToJsonString());
+        var tripLayout=trip?.DeepClone();
+        tripLayout?.AsObject().Remove("position");
+        if(trackingMap?.TripId==trip.Str("id"))trackingMap?.Update(trip?["position"]);
+        string next = string.Join("|", tripLayout?.ToJsonString(), profile.ToJsonString(), offers.ToJsonString(), riderResponses?.ToJsonString());
         if (refreshError) { Feedback(""); refreshError = false; }
         if (!force && next == fingerprint)
             return;

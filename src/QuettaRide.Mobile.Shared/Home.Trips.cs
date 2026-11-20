@@ -167,7 +167,7 @@ public partial class Home
         }
         if (state is "Assigned" or "Arrived" or "InProgress")
         {
-            ShowTripMap(quote, ride["position"], id);
+            ShowTripMap(quote, ride["position"], id,state);
         }
         if (state != "Completed" && ride["payment"].Str("method") == "Company")
             Card(Stat(L("Fare billed to", "کرایہ ادا کرے گا"), ride["payment"].Str("companyName")));

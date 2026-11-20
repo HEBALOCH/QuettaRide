@@ -5,11 +5,12 @@ using Microsoft.Maui.Devices.Sensors;
 namespace QuettaRide.Mobile;
 public static class Tracking
 {
-    public static async Task Post(Location pos){
+    public static async Task Post(Location pos,CancellationToken cancellationToken=default){
+        if(pos.Accuracy is not >0 or >100)throw new InvalidOperationException("Waiting for an accurate GPS fix.");
 #if PARTNER
         await RoadWarnings.Check(pos);
 #endif
-        await RideClient.Shared.Call("partner/location",new{lat=pos.Latitude,lng=pos.Longitude,accuracy=pos.Accuracy??99,observed=pos.Timestamp.UtcDateTime});
+        await RideClient.Shared.Call("partner/location",new{lat=pos.Latitude,lng=pos.Longitude,accuracy=pos.Accuracy.Value,observed=pos.Timestamp.UtcDateTime},cancellationToken:cancellationToken);
     }
     public static void Set(bool enabled){
 #if PARTNER
@@ -42,10 +43,10 @@ public class RiderGpsService:Service
             try{
                 if(!RideClient.Shared.LoggedIn){StopSelf();return;}
                 var pos=await Geolocation.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.High,TimeSpan.FromSeconds(15)),ct);
-                if(pos!=null)await Tracking.Post(pos);
-                var me=await RideClient.Shared.Call("me");if(me["online"]?.GetValue<bool>()!=true&&(await RideClient.Shared.Call("active"))["trip"]==null){StopSelf();return;}
+                if(pos!=null)await Tracking.Post(pos,ct);
+                var me=await RideClient.Shared.Call("me",cancellationToken:ct);if(me["online"]?.GetValue<bool>()!=true&&(await RideClient.Shared.Call("active",cancellationToken:ct))["trip"]==null){StopSelf();return;}
                 failures=0;await Task.Delay(TimeSpan.FromSeconds(pos?.Speed>1?6:18),ct);
-            }catch(System.OperationCanceledException){return;}catch(PermissionException){StopSelf();return;}catch(Exception){failures++;try{await Task.Delay(TimeSpan.FromSeconds(Math.Min(45,5*Math.Max(1,failures))),ct);}catch(System.OperationCanceledException){return;}}
+            }catch(System.OperationCanceledException) when(ct.IsCancellationRequested){return;}catch(PermissionException){StopSelf();return;}catch(Exception){failures++;try{await Task.Delay(TimeSpan.FromSeconds(Math.Min(45,5*Math.Max(1,failures))),ct);}catch(System.OperationCanceledException){return;}}
         }
     }
     public override void OnDestroy(){RoadWarnings.Changed-=UpdateNotification;stop?.Cancel();stop?.Dispose();stop=null;RoadWarnings.Clear();base.OnDestroy();}

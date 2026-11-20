@@ -7,7 +7,7 @@ public sealed class RuleError(string message, int status = 409) : Exception(mess
 {
     public int Status { get; } = status;
 }
-public record Place(string Name, double Lat, double Lng)
+public record Place(string Name, double Lat, double Lng, string? Area = null)
 {
     public void Validate()
     {

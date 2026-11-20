@@ -39,6 +39,8 @@ public partial class Home
 
     void Start(string view, string title)
     {
+        placeSearch?.Close();
+        placeSearch = null;
         bool changed = screen != view || title != currentTitle;
         animateWelcome = changed;
         screen = view;

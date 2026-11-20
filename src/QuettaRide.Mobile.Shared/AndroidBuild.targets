@@ -18,6 +18,8 @@
   </ItemGroup>
   <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/street-map.html" LogicalName="quetta-map.html" /></ItemGroup>
   <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-motion.js" LogicalName="map-motion.js" /></ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-picker.css" LogicalName="map-picker.css" /></ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/ride-tracking.js" LogicalName="ride-tracking.js" /></ItemGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
   </PropertyGroup>

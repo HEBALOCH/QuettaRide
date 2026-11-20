@@ -7,6 +7,24 @@ public partial class Home
     static bool MotionEnabled => Android.Animation.ValueAnimator.AreAnimatorsEnabled();
     const string PageEntrance = "RidePageEntrance";
 
+    void AnimateSearchRow(View row, int index)
+    {
+        if (!visible || !MotionEnabled || index >= 8) return;
+        const string effect = "PlaceResultIn";
+        row.Loaded += (_, _) =>
+        {
+            if (!visible || !MotionEnabled) return;
+            var delay = Math.Min(index, 5) * 22;
+            var length = (uint)(175 + delay);
+            void Set(double p) { row.TranslationY = 7 * (1 - p); row.Opacity = .70 + .30 * p; }
+            Set(0);
+            var entrance = new Animation();
+            entrance.Add((double)delay / length, 1, new Animation(Set, easing: Easing.CubicOut));
+            entrance.Commit(row, effect, length: length, finished: (_, _) => Set(1));
+        };
+        row.Unloaded += (_, _) => row.AbortAnimation(effect);
+    }
+
     void SetPageMotion(double progress)
     {
         Body.TranslationY = (1 - progress) * 8;

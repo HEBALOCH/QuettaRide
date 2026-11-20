@@ -13,6 +13,7 @@ internal static class Host
 
     public static async Task Main(string[] args)
     {
+        if(args is ["--verify-place-search"]){ await PlaceSearchChecks.Verify(); return; }
         if(args is ["--verify-road-warnings"]){
             var site=new ClosedZone(Guid.NewGuid(),"Test road","Road",25,[new(30.19,67),new(30.19,67.01)]);
             var outside=ZoneGeometry.RiderWarning([site],30.192,67.005,null);
