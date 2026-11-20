@@ -83,6 +83,7 @@ public partial class Home
         async Task Respond(bool accept)
         {
             await api.Call("partner/offers/" + offer.Str("id"), new { accept });
+            RideAudio.Play(accept ? RideCue.Confirm : RideCue.Cancel);
             await Dashboard();
         }
         if (CustomerSelects(offer))
@@ -279,6 +280,7 @@ public partial class Home
     async Task UpdateTrip(string id, string action, string? pin = null, long? amount = null, string? reason = null)
     {
         await api.Call("trips/" + id, new { action, pin, amount, reason, operation = id + "-cash" });
+        RideAudio.Play(action == "cancel" ? RideCue.Cancel : RideCue.Confirm);
         if (action is "complete" or "cash") await Details(id);
         else await Dashboard();
     }
@@ -401,6 +403,7 @@ public partial class Home
         var cases = (await api.Call("support")).AsArray();
         Start("profile", L("Account & help", "اکاؤنٹ اور مدد"));
         Card(Stat(L("Verified mobile number", "تصدیق شدہ موبائل نمبر"), profile.Str("phone")));
+        SoundPreference();
         Link(L("Wallet", "والیٹ"), L("Balance, transfers and payouts", "رقم، منتقلی اور ادائیگیاں"), WalletHome);
         Section(L("Profile", "پروفائل"));
         var name = Field(L("Name", "نام"), profile.Str("name"));

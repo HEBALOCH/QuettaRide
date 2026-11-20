@@ -65,6 +65,7 @@ public partial class Home
         Button(chooseRider ? L("Find riders", "رائیڈرز تلاش کریں") : L("Confirm booking", "بکنگ کی تصدیق کریں"), async () =>
         {
             await api.Call(chooseRider ? "customer/ride-searches" : "customer/book", new { quoteId = estimate.Str("id"), operation = bookingKey, note, parcel=service=="Parcel"?ParcelBooking():null, companyId=billingCompanyId });
+            RideAudio.Play(RideCue.Confirm);
             ClearParcel();
             await Dashboard();
         });
