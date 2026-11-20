@@ -2,7 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="QuettaRide.Mobile.Home" SafeAreaEdges="All"
-             BackgroundColor="{AppThemeBinding Light=#F6F5EF, Dark=#101E1B}">
+             BackgroundColor="{AppThemeBinding Light=#F8EFDD, Dark=#101E1B}">
     <ContentPage.Resources>
         <Style TargetType="Label">
             <Setter Property="FontFamily" Value="sans-serif"/>
@@ -16,9 +16,9 @@
             <Setter Property="CornerRadius" Value="13"/>
             <Setter Property="MinimumHeightRequest" Value="48"/>
             <Setter Property="LineBreakMode" Value="WordWrap"/>
-            <Setter Property="Padding" Value="3,7"/>
+            <Setter Property="Padding" Value="4,8"/>
             <Setter Property="TextTransform" Value="None"/>
-            <Setter Property="ContentLayout" Value="Top,2"/>
+            <Setter Property="ContentLayout" Value="Top,4"/>
         </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
@@ -51,8 +51,8 @@
             </Grid>
         </Border>
         <Border x:Name="Tabs" Grid.Row="3" IsVisible="False" StrokeThickness="1"
-                Stroke="{AppThemeBinding Light=#D6DFD6, Dark=#354941}"
-                BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#192C26}" Padding="10,5">
+                Stroke="{AppThemeBinding Light=#DFD0B5, Dark=#354941}"
+                BackgroundColor="{AppThemeBinding Light=#FFFBF2, Dark=#192C26}" Padding="10,5">
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6" MaximumWidthRequest="650">
                 <Button x:Name="RideTab" ImageSource="tab_ride" Style="{StaticResource TabButton}" Clicked="OpenRide"/>
                 <Button x:Name="HistoryTab" ImageSource="tab_history" Grid.Column="1" Style="{StaticResource TabButton}" Clicked="OpenHistory"/>

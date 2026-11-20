@@ -22,6 +22,21 @@ public partial class Home
             finished: (_, _) => SetPageMotion(1));
     }
 
+    static void PressFeedback(Button button)
+    {
+        const string animation = "ButtonPress";
+        void ScaleTo(double target, uint duration)
+        {
+            button.AbortAnimation(animation);
+            if (!MotionEnabled) { button.Scale = 1; return; }
+            new Animation(value => button.Scale = value, button.Scale, target)
+                .Commit(button, animation, length: duration, easing: Easing.CubicOut);
+        }
+        button.Pressed += (_, _) => ScaleTo(.975, 80);
+        button.Released += (_, _) => ScaleTo(1, 140);
+        button.Unloaded += (_, _) => { button.AbortAnimation(animation); button.Scale = 1; };
+    }
+
     void WelcomeScene()
     {
         var title = (Label)Body.Children[0];
