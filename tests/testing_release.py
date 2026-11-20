@@ -26,13 +26,13 @@ def request(path, data=None, token=None, expected=200):
     except urllib.error.HTTPError as exc:
         response = exc
     with response:
-        if response.status != expected:
+        if (expected is None and not 200 <= response.status < 300) or (expected is not None and response.status != expected):
             raise RuntimeError(f"{path}: expected {expected}, got {response.status}")
         payload = response.read()
-        return json.loads(payload) if expected == 200 and payload else None
+        return json.loads(payload) if 200 <= response.status < 300 and payload else None
 
 def api(path, data=None, token=None):
-    return request("/testing/api/" + path, data, token)
+    return request("/testing/api/" + path, data, token, expected=None)
 
 for attempt in range(45):
     try:
