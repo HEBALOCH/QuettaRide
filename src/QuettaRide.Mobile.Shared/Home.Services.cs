@@ -85,11 +85,11 @@ public partial class Home
 
     void MoreBookingServices()
     {
-        Link(L("Scheduled commutes","مقررہ سفر"),L("Reserve a seat for one or more dates","ایک یا زیادہ تاریخوں کے لیے نشست محفوظ کریں"),()=>CommuteHome());
+        Link(L("Scheduled commutes","مقررہ سفر"),L("Reserve a seat for one or more dates","ایک یا زیادہ تاریخوں کے لیے نشست محفوظ کریں"),()=>CommuteHome(), "service_calendar");
         if (info["vehicleRates"]?.AsArray().Count is not > 0) return;
         if(FeatureOn("Batch") && FeatureOn("Parcel") && FeatureOn("Bike") && service=="Parcel")
-            Link(L("Bulk deliveries","متعدد ڈیلیوریاں"), L("Save recipients and dispatch each parcel","وصول کنندگان محفوظ کریں اور ہر پارسل الگ بھیجیں"),BatchHome);
-        if(FeatureOn("Shop") && FeatureOn("Bike")) Link(L("Shop from local stores","مقامی دکانوں سے خریداری"),L("Browse items and order delivery","اشیا دیکھیں اور ترسیل کا آرڈر دیں"),ShopHome);
+            Link(L("Bulk deliveries","متعدد ڈیلیوریاں"), L("Save recipients and dispatch each parcel","وصول کنندگان محفوظ کریں اور ہر پارسل الگ بھیجیں"),BatchHome, "service_parcel");
+        if(FeatureOn("Shop") && FeatureOn("Bike")) Link(L("Shop from local stores","مقامی دکانوں سے خریداری"),L("Browse items and order delivery","اشیا دیکھیں اور ترسیل کا آرڈر دیں"),ShopHome, "service_shop");
     }
 
     async Task LoadAvailability()

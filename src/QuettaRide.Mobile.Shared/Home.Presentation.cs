@@ -28,8 +28,8 @@ public partial class Home
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = radius }
         };
-        panel.SetAppThemeColor(BackgroundColorProperty, C("#FFFFFF"), C("#192D26"));
-        panel.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#D6DFD6")), new SolidColorBrush(C("#3D554B")));
+        panel.SetAppThemeColor(BackgroundColorProperty, C("#FFFBF2"), C("#192D26"));
+        panel.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#DFD0B5")), new SolidColorBrush(C("#3D554B")));
         return panel;
     }
 
@@ -65,8 +65,8 @@ public partial class Home
 
     static void StyleTab(Button tab, bool selected)
     {
-        tab.SetAppThemeColor(BackgroundColorProperty, C(selected ? "#DCEDE1" : "#FFFFFF"), C(selected ? "#335447" : "#192C26"));
-        tab.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C(selected ? "#0D513F" : "#496157"), C(selected ? "#EFFFEF" : "#C7D8CE"));
+        tab.SetAppThemeColor(BackgroundColorProperty, C(selected ? "#F2D599" : "#FFFBF2"), C(selected ? "#335447" : "#192C26"));
+        tab.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C(selected ? "#413617" : "#48584D"), C(selected ? "#EFFFEF" : "#C7D8CE"));
         SemanticProperties.SetDescription(tab, selected ? tab.Text + (Preferences.Get("urdu", false) ? "، منتخب" : ", selected") : tab.Text);
     }
 
@@ -163,10 +163,11 @@ public partial class Home
         var button = new Button
         {
             Text = title, FontSize = 16, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
-            MinimumHeightRequest = 48, Padding = new Thickness(14, 9), CornerRadius = 14, LineBreakMode = LineBreakMode.WordWrap
+            MinimumHeightRequest = 48, Padding = new Thickness(16, 11), CornerRadius = 15, LineBreakMode = LineBreakMode.WordWrap
         };
-        button.SetAppThemeColor(BackgroundColorProperty, C(secondary ? "#E4EEE5" : "#12604D"), C(secondary ? "#2B4439" : "#A5E2BE"));
-        button.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C(secondary ? "#174E3C" : "#FFFFFF"), C(secondary ? "#D6EDDB" : "#12382A"));
+        button.SetAppThemeColor(BackgroundColorProperty, C(secondary ? "#F6E5C3" : "#145B49"), C(secondary ? "#2B4439" : "#A5E2BE"));
+        button.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C(secondary ? "#513F22" : "#FFFFFF"), C(secondary ? "#D6EDDB" : "#12382A"));
+        PressFeedback(button);
         button.Clicked += (_, _) => _ = Run(action);
         return button;
     }
@@ -186,17 +187,35 @@ public partial class Home
         return button;
     }
 
-    View LinkRow(string title, string detail, Func<Task> action)
+    View LinkRow(string title, string detail, Func<Task> action, string? icon = null)
     {
         var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 12 };
         var labels = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Padding = new Thickness(15, 10) };
         labels.Add(Copy(title, 16, true));
         if (!string.IsNullOrWhiteSpace(detail)) labels.Add(Caption(detail));
-        grid.Add(labels);
-        var arrow = Copy(ur ? "‹" : "›", 26);
-        Ink(arrow, "#37634F", "#ACD5B9");
-        arrow.Margin = new Thickness(10, 0);
-        grid.Add(arrow, 1, 0);
+        if (icon != null)
+        {
+            grid.ColumnDefinitions.Insert(0, new ColumnDefinition(GridLength.Auto));
+            var badge = new Border
+            {
+                Content = new Image { Source = icon, WidthRequest = 22, HeightRequest = 22 },
+                Padding = 8, Margin = new Thickness(10, 6), StrokeThickness = 0,
+                StrokeShape = new RoundRectangle { CornerRadius = 12 },
+                VerticalOptions = LayoutOptions.Center, BackgroundColor = C("#F6E5C3")
+            };
+            AutomationProperties.SetIsInAccessibleTree(badge, false);
+            grid.Add(badge);
+            labels.Padding = new Thickness(0, 10);
+        }
+        grid.Add(labels, icon == null ? 0 : 1, 0);
+        var arrow = new Polyline
+        {
+            Points = [new Point(1, 1), new Point(6, 6), new Point(1, 11)],
+            WidthRequest = 8, HeightRequest = 12, VerticalOptions = LayoutOptions.Center,
+            StrokeThickness = 2, Margin = new Thickness(12, 0), Rotation = ur ? 180 : 0
+        };
+        arrow.SetAppTheme<Brush>(Shape.StrokeProperty, new SolidColorBrush(C("#476454")), new SolidColorBrush(C("#ACD5B9")));
+        grid.Add(arrow, grid.ColumnDefinitions.Count - 1, 0);
         var target = new Button
         {
             MinimumHeightRequest = 52, BackgroundColor = Colors.Transparent, CornerRadius = 15, Padding = 0
@@ -205,12 +224,12 @@ public partial class Home
         AutomationProperties.SetIsInAccessibleTree(arrow, false);
         SemanticProperties.SetDescription(target, string.IsNullOrEmpty(detail) ? title : title + ", " + detail);
         target.Clicked += (_, _) => _ = Run(action);
-        Grid.SetColumnSpan(target, 2);
+        Grid.SetColumnSpan(target, grid.ColumnDefinitions.Count);
         grid.Add(target);
         return Panel(grid, 0, 15);
     }
 
-    void Link(string title, string detail, Func<Task> action) => Body.Add(LinkRow(title, detail, action));
+    void Link(string title, string detail, Func<Task> action, string? icon = null) => Body.Add(LinkRow(title, detail, action, icon));
 
     void Back(Func<Task>? destination = null)
     {

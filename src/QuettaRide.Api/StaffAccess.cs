@@ -33,19 +33,19 @@ public static class StaffAccess
         new("bookings","Booking timelines","/admin/dispatch","dispatch","Dispatcher","Finance","Support"),
         new("dispatch","Dispatch actions","/admin/dispatch","dispatch","Dispatcher"),
         new("riders","Rider approvals","/admin/riders","riders","Dispatcher"),
-        new("merchants","Shop catalogue","/admin/merchants","dispatch","Dispatcher"),
+        new("merchants","Shop catalogue","/admin/merchants","shop","Dispatcher"),
         new("catalogue","Edit shops and products","/admin/merchants","settings"),
-        new("orders","Shop orders","/admin/shop-orders","dispatch","Dispatcher"),
-        new("commutes","Scheduled commutes","/admin/commutes","clock","Dispatcher"),
+        new("orders","Shop orders","/admin/shop-orders","parcel","Dispatcher"),
+        new("commutes","Scheduled commutes","/admin/commutes","calendar","Dispatcher"),
         new("support","Support cases","/admin/support","support","Support"),
         new("finance","Cash and settlements","/admin/finance","finance","Finance"),
-        new("wallet","Wallet transfers","/admin/wallet","finance","Finance"),
-        new("companies","Company billing","/admin/companies","finance","Finance"),
-        new("bonuses","Partner bonuses","/admin/bonuses","finance","Finance"),
-        new("instalments","Instalment referrals","/admin/instalments","finance","Finance"),
+        new("wallet","Wallet transfers","/admin/wallet","wallet","Finance"),
+        new("companies","Company billing","/admin/companies","company","Finance"),
+        new("bonuses","Partner bonuses","/admin/bonuses","award","Finance"),
+        new("instalments","Instalment referrals","/admin/instalments","instalments","Finance"),
         new("settings","Fares and coverage","/admin/settings","settings"),
-        new("zones","Map zones","/admin/zones","dispatch"),
-        new("features","Service switches","/admin/features","settings")
+        new("zones","Map zones","/admin/zones","zones"),
+        new("features","Service switches","/admin/features","switches")
     ];
     public static bool Has(ClaimsPrincipal user,string code) => user.IsInRole(Owner) || user.HasClaim(Claim,code);
     public static IQueryable<StaffUserPermission> EffectiveGrants(RideDb db)

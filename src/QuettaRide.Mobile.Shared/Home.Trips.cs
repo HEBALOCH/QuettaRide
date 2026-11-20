@@ -43,7 +43,7 @@ public partial class Home
         }
         else
         {
-            Link(L("Rider verification", "رائیڈر کی تصدیق"), L("View your documents and review status", "اپنی دستاویزات اور تصدیق کی کیفیت دیکھیں"), Account);
+            Link(L("Rider verification", "رائیڈر کی تصدیق"), L("View your documents and review status", "اپنی دستاویزات اور تصدیق کی کیفیت دیکھیں"), Account, "service_verify");
         }
 
         if (!RideClient.TestingBuild && !online && info["development"]?.GetValue<bool>() == true)
@@ -63,10 +63,10 @@ public partial class Home
             foreach (var offer in offers.AsArray().OfType<JsonNode>())
                 ShowOffer(offer);
         }
-        Link(L("Scheduled pickups","مقررہ روانگیاں"),L("Your departures and passenger manifests","اپنی روانگیاں اور مسافروں کی فہرست دیکھیں"),()=>CommuteHome());
+        Link(L("Scheduled pickups","مقررہ روانگیاں"),L("Your departures and passenger manifests","اپنی روانگیاں اور مسافروں کی فہرست دیکھیں"),()=>CommuteHome(), "service_calendar");
         Link(L("Earnings & settlements", "آمدنی اور ادائیگیاں"),
-            L("Cash, commission and payment history", "نقد رقم، کمیشن اور ادائیگیوں کا ریکارڈ"), Earnings);
-        Link(L("Partner onboarding", "پارٹنر کی تربیت"), L("Lessons and knowledge check", "اسباق اور سوالات"), () => Training());
+            L("Cash, commission and payment history", "نقد رقم، کمیشن اور ادائیگیوں کا ریکارڈ"), Earnings, "service_wallet");
+        Link(L("Partner onboarding", "پارٹنر کی تربیت"), L("Lessons and knowledge check", "اسباق اور سوالات"), () => Training(), "service_book");
     }
 
     void ShowOffer(JsonNode offer)
