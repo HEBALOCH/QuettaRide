@@ -33,9 +33,9 @@ internal sealed class LiveUpdates
             try
             {
                 var api = RideClient.Shared;
-                string? token = await SecureStorage.GetAsync("qr.access");
+                string? token = await SecureStorage.GetAsync(RideClient.AccessKey);
                 if (string.IsNullOrEmpty(token)) return;
-                var endpoint = new UriBuilder(api.Address) { Path = "/live" };
+                var endpoint = new UriBuilder(api.Address.TrimEnd('/') + "/live");
                 endpoint.Scheme = endpoint.Scheme == "https" ? "wss" : "ws";
                 using var socket = new ClientWebSocket();
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + token);

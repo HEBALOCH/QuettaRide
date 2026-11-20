@@ -19,7 +19,22 @@ public sealed class RideClient
     public static readonly RideClient Shared=new();
     readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(16)};
     readonly SemaphoreSlim rotate=new(1);
-    public string Address=>Preferences.Get("server",DefaultAddress);
+#if QR_TESTING
+    public static bool TestingBuild => true;
+    public string Address => "https://ride.sarpadi.com/testing";
+    internal const string AccessKey = "qr.testing.access", RefreshKey = "qr.testing.refresh";
+#else
+    public static bool TestingBuild => false;
+    public string Address => Preferences.Get("server", DefaultAddress);
+    internal const string AccessKey = "qr.access", RefreshKey = "qr.refresh";
+#endif
+    public string TestSecret { get; private set; } = "";
+    public string TestInvite { get; private set; } = "";
+    public async Task RememberTestInvite(string invite)
+    {
+        await SecureStorage.SetAsync("qr.testing.invite", invite);
+        TestInvite = invite;
+    }
     public bool LoggedIn{get;private set;}
     public void SetAddress(string value)
     {
@@ -31,15 +46,28 @@ public sealed class RideClient
         if(!allowed)throw new Exception("Use a trusted HTTPS address.");
         Preferences.Set("server",uri.GetLeftPart(UriPartial.Authority));
     }
-    public async Task Init()=>LoggedIn=!string.IsNullOrEmpty(await SecureStorage.GetAsync("qr.refresh"));
+    public async Task Init()
+    {
+        if (TestingBuild)
+        {
+            TestInvite = await SecureStorage.GetAsync("qr.testing.invite") ?? "";
+            TestSecret = await SecureStorage.GetAsync("qr.testing.device") ?? "";
+            if (TestSecret.Length == 0)
+            {
+                TestSecret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                await SecureStorage.SetAsync("qr.testing.device", TestSecret);
+            }
+        }
+        LoggedIn = !string.IsNullOrEmpty(await SecureStorage.GetAsync(RefreshKey));
+    }
     public async Task Save(JsonNode n)
     {
-        await SecureStorage.SetAsync("qr.access",n.Str("accessToken"));await SecureStorage.SetAsync("qr.refresh",n.Str("refreshToken"));LoggedIn=true;
+        await SecureStorage.SetAsync(AccessKey,n.Str("accessToken"));await SecureStorage.SetAsync(RefreshKey,n.Str("refreshToken"));LoggedIn=true;
     }
-    public void Clear(){SecureStorage.Remove("qr.access");SecureStorage.Remove("qr.refresh");PushRegistration.Clear();LoggedIn=false;}
+    public void Clear(){SecureStorage.Remove(AccessKey);SecureStorage.Remove(RefreshKey);PushRegistration.Clear();LoggedIn=false;}
     public async Task<JsonNode> Call(string route,object? data=null,byte[]? file=null)
     {
-        var auth=LoggedIn&&!route.StartsWith("auth/request")&&!route.StartsWith("auth/verify");var token=auth?await SecureStorage.GetAsync("qr.access"):null;
+        var auth=LoggedIn&&!route.StartsWith("auth/request")&&!route.StartsWith("auth/verify");var token=auth?await SecureStorage.GetAsync(AccessKey):null;
         HttpRequestMessage Request(string path,object? body,byte[]? bytes,string? bearer){
             var request=new HttpRequestMessage(body!=null||bytes!=null?HttpMethod.Post:HttpMethod.Get,Address+"/api/"+path);
             if(bearer!=null)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",bearer);
@@ -51,14 +79,14 @@ public sealed class RideClient
         if(response.StatusCode==HttpStatusCode.Unauthorized&&auth){
             response.Dispose();await rotate.WaitAsync();
             try{
-                if(token==await SecureStorage.GetAsync("qr.access")){
-                    using var req=Request("auth/refresh",new{token=await SecureStorage.GetAsync("qr.refresh")},null,null);
+                if(token==await SecureStorage.GetAsync(AccessKey)){
+                    using var req=Request("auth/refresh",new{token=await SecureStorage.GetAsync(RefreshKey)},null,null);
                     using var fresh=await http.SendAsync(req);
                     if(!fresh.IsSuccessStatusCode){if(fresh.StatusCode==HttpStatusCode.Unauthorized)Clear();throw new Exception("Sign in again.");}
                     await Save(JsonNode.Parse(await fresh.Content.ReadAsStringAsync())!);
                 }
             }finally{rotate.Release();}
-            response=await Send(await SecureStorage.GetAsync("qr.access"));
+            response=await Send(await SecureStorage.GetAsync(AccessKey));
         }
         using(response){
             var raw=await response.Content.ReadAsStringAsync();

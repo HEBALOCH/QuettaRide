@@ -56,12 +56,30 @@ if(demo){builder.Services.AddScoped<IRoutes,LocalMaps>();builder.Services.AddSco
 else{builder.Services.AddScoped<IRoutes,GoogleMaps>();builder.Services.AddScoped<IAddresses,GoogleMaps>();}
 builder.Services.AddHostedService<DispatchWorker>();builder.Services.AddSingleton<Push>();
 builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=6_000_000);
+var testingGateway = cfg.GetValue<bool>("Testing:Gateway");
+var deviceTesting = demo && sqlite && cfg.GetValue<bool>("Testing:Devices");
+if (testingGateway && !demo) TestingGateway.Configure(builder.Services);
 var app=builder.Build();
+if (deviceTesting)
+{
+    var invitationHashes = new[] { cfg["Testing:CustomerInviteHash"], cfg["Testing:RiderInviteHash"] };
+    if (invitationHashes.Any(hash => hash is not { Length: 64 } || !hash.All(Uri.IsHexDigit)) ||
+        string.Equals(invitationHashes[0], invitationHashes[1], StringComparison.OrdinalIgnoreCase) ||
+        !DateTimeOffset.TryParse(cfg["Testing:EndsAt"], out var endsAt) || endsAt > DateTimeOffset.UtcNow.AddDays(7).AddMinutes(1))
+        throw new InvalidOperationException("Device testing requires an expiring seven-day invitation.");
+    app.Use(async (context, next) =>
+    {
+        if (DateTimeOffset.UtcNow >= endsAt) { context.Response.StatusCode = 410; return; }
+        await next();
+    });
+}
 if(args.Contains("--prepare")||args.Contains("--bootstrap")||args.Contains("--enroll-mfa")||args.Contains("--reset-staff-password")||demo){
     using var scope=app.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<RideDb>();
     if(sqlite)await Setup.PrepareSimulation(db);
     else if(args.Contains("--prepare"))await db.Database.MigrateAsync();
     if(args.Contains("--prepare")||demo)await Setup.Seed(db,demo);
+    if (deviceTesting)
+        await db.Database.ExecuteSqlRawAsync("CREATE TABLE IF NOT EXISTS PilotInviteUse (InviteHash TEXT PRIMARY KEY, DeviceId TEXT NOT NULL)");
     if(args.Contains("--bootstrap")){await Setup.Bootstrap(scope.ServiceProvider,cfg);return;}
     if(args.Contains("--reset-staff-password")){await Setup.ResetStaffPassword(scope.ServiceProvider,cfg);return;}
     if(args.Contains("--enroll-mfa")){await Setup.EnrollAuthenticator(scope.ServiceProvider,cfg);return;}
@@ -78,15 +96,17 @@ app.Use(async(ctx,next)=>{
     catch(Exception e){app.Logger.LogError("Request {Trace} failed ({Type})",ctx.TraceIdentifier,e.GetType().Name);if(!ctx.Response.HasStarted){ctx.Response.StatusCode=500;await ctx.Response.WriteAsJsonAsync(new{error="Request failed. Please refresh.",reference=ctx.TraceIdentifier});}}
 });
 if(!app.Environment.IsDevelopment()){app.UseHsts();app.UseHttpsRedirection();}
+if (testingGateway && !demo) app.MapReverseProxy();
 app.UseStaticFiles();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
-// Only these two installation packages are public. Other files in DataDirectory are private.
-foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk" })
+// Serve only explicitly named installation packages.
+foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk", "QuettaRide-Customer-Test.apk", "QuettaRide-Rider-Test.apk" })
 {
     app.MapMethods("/downloads/" + package, new[] { "GET", "HEAD" }, () =>
     {
-        var path = Path.Combine(root, "mobile-releases", "current", package);
+        var directory = package.EndsWith("-Test.apk", StringComparison.Ordinal) ? "mobile-test-releases" : "mobile-releases";
+        var path = Path.Combine(root, directory, "current", package);
         return File.Exists(path)
             ? Results.File(path, "application/vnd.android.package-archive", package, enableRangeProcessing: true)
             : Results.NotFound();
@@ -106,6 +126,8 @@ api.MapGet("/info",async(RideDb db)=>{
 api.MapPost("/auth/request",(PhoneRequest r,Accounts a)=>a.Request(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/verify",(CodeRequest r,Accounts a)=>a.Verify(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/refresh",(RefreshRequest r,Accounts a)=>a.Refresh(r)).RequireRateLimiting("phone");
+if (deviceTesting)
+    api.MapPost("/testing/device", (TestSignIn request, Accounts accounts) => accounts.TestSignIn(request)).RequireRateLimiting("phone");
 MobileEndpoints.Map(api,root);
 Commutes.Map(api);
 Shops.Map(api);

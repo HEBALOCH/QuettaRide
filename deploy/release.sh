@@ -22,7 +22,19 @@ touch "$root/api.env"
 image="quetta-ride-api:$revision"
 docker image inspect "$image" >/dev/null
 printf 'API_IMAGE=%s\n' "$image" > "$release/release.env"
-compose=(docker compose --env-file "$root/.env" --env-file "$release/release.env" -f "$release/compose.yml")
+pilot_enabled=false
+pilot_env=()
+if [[ -s "$root/pilot.env" ]]; then
+    end=$(sed -n 's/^TESTING_ENDS_AT=//p' "$root/pilot.env")
+    if [[ $(date -ud "$end" +%s) -gt $(date -u +%s) ]]; then
+        pilot_env=(--env-file "$root/pilot.env")
+        pilot_enabled=true
+    fi
+elif [[ ${TESTING_ENABLED:-false} == true ]]; then
+    # CI supplies temporary, role-specific invites for the disposable verification stack.
+    pilot_enabled=true
+fi
+compose=(docker compose --env-file "$root/.env" --env-file "$release/release.env" "${pilot_env[@]}" -f "$release/compose.yml")
 "${compose[@]}" up -d --wait --wait-timeout 120 db
 gateway=$(docker network inspect quettaride_default --format '{{(index .IPAM.Config 0).Gateway}}')
 printf 'PROXY_ADDRESS=%s\n' "$gateway" >> "$release/release.env"
@@ -50,12 +62,18 @@ GRANT USAGE, CREATE ON SCHEMA public TO qr_app;
 SQL
 unset DB_ADMIN_PASSWORD DB_APP_PASSWORD
 "${compose[@]}" run --rm -T --no-deps api --prepare
+if [[ $pilot_enabled == true ]]; then
+    "${compose[@]}" up -d --no-deps testing
+fi
 "${compose[@]}" up -d --no-deps api
 base=http://127.0.0.1:5291
 request=(curl -fsS --max-time 12 -H 'Host: ride.sarpadi.com' -H 'X-Forwarded-Proto: https')
 "${request[@]}" --retry 20 --retry-delay 2 --retry-all-errors "$base/health/ready" >/dev/null
 "${request[@]}" "$base/api/info" | python3 -c 'import json,sys; assert json.load(sys.stdin)["development"] is False'
 "${request[@]}" "$base/admin/login" | grep -qi 'password'
+if [[ $pilot_enabled == true ]]; then
+    "${request[@]}" --retry 15 --retry-delay 2 --retry-all-errors "$base/testing/api/info" | python3 -c 'import json,sys; assert json.load(sys.stdin)["development"] is True'
+fi
 ln -sfn "$release" "$root/current.new"
 mv -Tf "$root/current.new" "$root/current"
 echo "API and admin login passed local production checks for $revision."

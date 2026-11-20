@@ -28,26 +28,34 @@ if [[ "$state" == first ]]; then
 fi
 "${remote[@]}" 'cat ~/quetta-ride/android-signing/identity.tgz' | tar -C "$identity" -xzf -
 build_tools=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d -name '[0-9]*' | sort -V | tail -1)
+id_suffix=
+file_suffix=
+release_dir=mobile-releases
+if [[ ${APK_FLAVOR:-production} == test ]]; then
+    id_suffix=.test
+    file_suffix=-Test
+    release_dir=mobile-test-releases
+fi
 for app in Customer Partner; do
     label=$app
     [[ "$app" != Partner ]] || label=Rider
-    source="src/QuettaRide.$app/bin/Release/net10.0-android/pk.quettaride.${app,,}.apk"
-    out="$packages/QuettaRide-$label.apk"
+    source="src/QuettaRide.$app/bin/Release/net10.0-android/pk.quettaride.${app,,}${id_suffix}.apk"
+    out="$packages/QuettaRide-$label$file_suffix.apk"
     "$build_tools/zipalign" -P 16 -f 4 "$source" "$private/aligned.apk"
     "$build_tools/apksigner" sign --ks "$identity/release.p12" --ks-key-alias quettaride \
         --ks-pass "file:$identity/password" --out "$out" "$private/aligned.apk"
     "$build_tools/apksigner" verify --verbose --print-certs "$out"
     "$build_tools/zipalign" -c -P 16 4 "$out"
     manifest=$("$build_tools/aapt" dump badging "$out")
-    grep -F "package: name='pk.quettaride.${app,,}'" <<< "$manifest"
+    grep -F "package: name='pk.quettaride.${app,,}${id_suffix}'" <<< "$manifest"
     if grep -q '^application-debuggable' <<< "$manifest"; then exit 1; fi
 done
 (cd "$packages" && sha256sum QuettaRide-*.apk > SHA256SUMS)
 # The API reads only the two named APKs. The underlying Docker volume survives deployment.
 release="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-tar -C "$packages" -cf - QuettaRide-Customer.apk QuettaRide-Rider.apk SHA256SUMS | "${remote[@]}" "set -eu; c=\$(docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=api); test -n \"\$c\"; docker exec -i \"\$c\" sh -eu -c 'umask 077; mkdir -p /var/lib/quetta-ride/mobile-releases; cd /var/lib/quetta-ride/mobile-releases; mkdir $release; cd $release; tar -xf -; sha256sum -c SHA256SUMS; cd ..; ln -s $release next-$release; mv -Tf next-$release current'; touch ~/quetta-ride/android-signing/published"
+tar -C "$packages" -cf - "QuettaRide-Customer$file_suffix.apk" "QuettaRide-Rider$file_suffix.apk" SHA256SUMS | "${remote[@]}" "set -eu; c=\$(docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=api); test -n \"\$c\"; docker exec -i \"\$c\" sh -eu -c 'umask 077; mkdir -p /var/lib/quetta-ride/$release_dir; cd /var/lib/quetta-ride/$release_dir; mkdir $release; cd $release; tar -xf -; sha256sum -c SHA256SUMS; cd ..; ln -s $release next-$release; mv -Tf next-$release current'; touch ~/quetta-ride/android-signing/published"
 # The backend deployment may still be rolling out the public routes on the first run.
-for apk in QuettaRide-Customer.apk QuettaRide-Rider.apk; do
+for apk in "QuettaRide-Customer$file_suffix.apk" "QuettaRide-Rider$file_suffix.apk"; do
     url="https://ride.sarpadi.com/downloads/$apk"
     curl -fsSL --retry 60 --retry-delay 15 --retry-all-errors --max-time 120 "$url" -o "$private/download.apk"
     cmp "$private/download.apk" "$packages/$apk"

@@ -46,7 +46,7 @@ public partial class Home
             Link(L("Rider verification", "رائیڈر کی تصدیق"), L("View your documents and review status", "اپنی دستاویزات اور تصدیق کی کیفیت دیکھیں"), Account);
         }
 
-        if (!online && info["development"]?.GetValue<bool>() == true)
+        if (!RideClient.TestingBuild && !online && info["development"]?.GetValue<bool>() == true)
             Button(DemoGps ? L("Use device GPS", "فون کا مقام استعمال کریں") : L("Simulate Quetta station GPS", "کوئٹہ اسٹیشن کا آزمائشی مقام"), async () =>
             {
                 Preferences.Set("simulate.gps", !DemoGps);

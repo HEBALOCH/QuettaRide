@@ -25,6 +25,7 @@ public sealed class RideAuth(IOptionsMonitor<AuthenticationSchemeOptions> option
         return AuthenticateResult.Success(new(new ClaimsPrincipal(identity),new AuthenticationProperties{ExpiresUtc=DateTime.SpecifyKind(account.AccessUntil,DateTimeKind.Utc)},Scheme.Name));
     }
 }
+public record TestSignIn(string Role, string Secret, string? Invite);
 public record PhoneRequest(string Phone,string Role);
 public record CodeRequest(Guid Challenge,string Code);
 public record RefreshRequest(string Token);
@@ -36,8 +37,37 @@ public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactor
     public static string Hash(string value)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     readonly IDataProtector codes=protection.CreateProtector("phone-challenge-v1");
 
+    public async Task<IResult> TestSignIn(TestSignIn req)
+    {
+        var expected = config[req.Role == "Partner" ? "Testing:RiderInviteHash" : "Testing:CustomerInviteHash"];
+        if (req.Invite is not { Length: > 0 and <= 128 } || expected is not { Length: 64 } ||
+            !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected),
+                SHA256.HashData(Encoding.UTF8.GetBytes(req.Invite.Trim()))))
+            throw new RuleError("Enter your private testing code.", 403);
+        if (req.Role is not ("Customer" or "Partner") || req.Secret is not { Length: 64 } || !req.Secret.All(Uri.IsHexDigit))
+            throw new RuleError("Invalid test device.", 400);
+        var device = TestDevice.Identify(req.Role, req.Secret);
+        // WriteFilter wraps enrollment and session issuance in one SQLite transaction.
+        var deviceId = device.Id.ToString("N");
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO PilotInviteUse (InviteHash, DeviceId) VALUES ({expected}, {deviceId}) ON CONFLICT(InviteHash) DO NOTHING");
+        var boundDevice = await db.Database.SqlQuery<string>($"SELECT DeviceId AS Value FROM PilotInviteUse WHERE InviteHash = {expected}").SingleAsync();
+        if (boundDevice != deviceId)
+            throw new RuleError("This invitation is already linked to another test phone.", 403);
+        var account = await db.Set<Account>().FindAsync(device.Id);
+        if (account == null)
+        {
+            account = new Account { Id = device.Id, Phone = device.Number, Role = req.Role, Name = (req.Role == "Partner" ? "Test rider " : "Test customer ") + device.Number[^4..] };
+            db.Add(account);
+            if (req.Role == "Partner") db.Add(new Rider { AccountId = device.Id, Approved = true, Review = "Testing", Plate = "TEST-" + device.Number[^4..] });
+        }
+        if (!account.Enabled) throw new RuleError("Account disabled.", 403);
+        await db.Set<Session>().Where(x => x.AccountId == device.Id && !x.Revoked).ExecuteUpdateAsync(p => p.SetProperty(x => x.Revoked, true));
+        return Results.Ok(Issue(device.Id));
+    }
+
     public async Task<IResult> Request(PhoneRequest req)
     {
+        if (config.GetValue<bool>("Testing:Devices")) throw new RuleError("Use your device test sign-in.", 400);
         var phone=Rules.Phone(req.Phone);
         if(req.Role is not ("Customer" or "Partner")) throw new RuleError("Unknown account type.",400);
         var demo=config.GetValue<bool>("Development:Simulation");

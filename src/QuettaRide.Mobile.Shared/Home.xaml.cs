@@ -19,7 +19,7 @@ public partial class Home : ContentPage
     DateTime lastDemoFix = DateTime.MinValue;
 
     bool Partner => RideClient.Partner;
-    bool DemoGps => Partner && info["development"]?.GetValue<bool>() == true && Preferences.Get("simulate.gps", false);
+    bool DemoGps => Partner && info["development"]?.GetValue<bool>() == true && (RideClient.TestingBuild || Preferences.Get("simulate.gps", false));
     string L(string english, string urdu) => ur ? urdu : english;
 
     public Home()
@@ -198,6 +198,7 @@ public partial class Home : ContentPage
     {
         ResetBatchDraft();
         live.Stop();
+        if (RideClient.TestingBuild) { TestLogin(); return; }
         Start("login", L("Sign in by phone", "فون سے سائن ان کریں"));
         WelcomeScene();
         Text(L("Enter your mobile number to receive a six-digit code.", "چھ ہندسوں کا کوڈ حاصل کرنے کے لیے اپنا موبائل نمبر درج کریں۔"));

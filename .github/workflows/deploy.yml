@@ -29,8 +29,15 @@ jobs:
           release="$RUNNER_TEMP/quetta-ride/releases/$GITHUB_SHA"
           install -d -m 700 "$release"
           cp deploy/* "$release/"
+          export TESTING_ENABLED=true
+          export QR_TEST_CUSTOMER_INVITE="$(openssl rand -hex 24)"
+          export QR_TEST_RIDER_INVITE="$(openssl rand -hex 24)"
+          export TESTING_CUSTOMER_HASH="$(printf %s "$QR_TEST_CUSTOMER_INVITE" | sha256sum | cut -d' ' -f1)"
+          export TESTING_RIDER_HASH="$(printf %s "$QR_TEST_RIDER_INVITE" | sha256sum | cut -d' ' -f1)"
+          export TESTING_ENDS_AT="$(date -ud '+1 day' -Is)"
           bash "$release/release.sh"
           bash "$release/release.sh"
+          python3 tests/testing_release.py http://127.0.0.1:5291
       - name: Package verified image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save "quetta-ride-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/quetta-ride-api.tar.gz"

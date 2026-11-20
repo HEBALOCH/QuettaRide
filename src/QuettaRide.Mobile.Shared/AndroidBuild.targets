@@ -1,5 +1,11 @@
 <Project>
+  <PropertyGroup Condition="'$(QuettaRideTesting)' == 'true'">
+    <ApplicationId>$(ApplicationId).test</ApplicationId>
+    <ApplicationTitle>$(ApplicationTitle) Test</ApplicationTitle>
+    <DefineConstants>$(DefineConstants);QR_TESTING</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../QuettaRide.Core/TestDevice.cs" Link="Shared/TestDevice.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../QuettaRide.Core/ZoneGeometry.cs" Link="Shared/ZoneGeometry.cs" />
     <AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/zone-shapes.js" LogicalName="zone-shapes.js" />
     <AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-restrictions.js" LogicalName="map-restrictions.js" />
