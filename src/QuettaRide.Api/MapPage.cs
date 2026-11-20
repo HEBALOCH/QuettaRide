@@ -12,8 +12,8 @@ internal static class MapPage
             <!doctype html><html><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <style>html,body,#map{height:100%;margin:0}p{font:16px sans-serif;padding:1rem}#lineKey{position:absolute;bottom:24px;left:8px;background:#fffffff2;color:#284b3c;border-radius:7px;padding:4px 7px;font:12px system-ui}#lineKey:before{content:"";display:inline-block;vertical-align:middle;width:15px;border-top:2px dashed #34745b;margin-inline-end:4px}</style>
-            <script src="/map-motion.js"></script></head>
-            <body><div id="map"><p>Loading mapâ€¦</p></div><script>
+            <link rel="stylesheet" href="map-picker.css"><script src="map-motion.js"></script><script src="ride-tracking.js"></script></head>
+            <body><div id="map"><p>Loading mapâ€¦</p></div><button id="followRider" hidden></button><span id="aim" aria-hidden="true" hidden></span><button id="centerPin" hidden></button><script>
             function initMap(){
               const args=new URLSearchParams(location.hash.slice(1));
               const point=mapMotion.point;
@@ -36,19 +36,35 @@ internal static class MapPage
               function widths(){for(const o of overlays)if(o.road)o.overlay.setOptions({strokeWeight:Math.max(3,2*o.shape.radius*256*2**map.getZoom()/(40030230*Math.cos(o.shape.points[0].lat*Math.PI/180)))});}
               map.addListener('zoom_changed',widths);
               window.dispatchEvent(new Event('map-zones-ready'));
-              const bounds=new google.maps.LatLngBounds();
-              for(const [position,label] of [[pickup,'A'],[drop,'B']]){
-                if(position){new google.maps.Marker({map,position,label,animation:mapMotion.entrance&&mapMotion.enabled()?google.maps.Animation.DROP:null});bounds.extend(position);}
+              const bounds=new google.maps.LatLngBounds(),extent=[];
+              function include(p){bounds.extend(p);extent.push(p);}
+              function fit(){
+                const p=extent[0];if(!p)return;
+                if(extent.every(v=>v.lat===p.lat&&v.lng===p.lng)){map.setCenter(p);map.setZoom(15);}
+                else map.fitBounds(bounds,40);
               }
-              if(rider){
+              for(const [position,label] of [[pickup,'A'],[drop,'B']]){
+                if(position){new google.maps.Marker({map,position,label:{text:label,color:'white',fontWeight:'700'},
+                  title:label==='A'?(ur?'پک اپ':'Pickup'):(ur?'منزل':'Destination'),
+                  icon:{path:label==='A'?google.maps.SymbolPath.CIRCLE:'M-1,-1 L1,-1 L1,1 L-1,1 Z',scale:12,fillColor:label==='A'?'#24674c':'#925019',fillOpacity:1,strokeColor:'white',strokeWeight:2},animation:mapMotion.entrance&&mapMotion.enabled()?google.maps.Animation.DROP:null});include(position);}
+              }
+              if(rider&&!args.has('track')){
                 const stale=args.has('stale');
                 const marker=new google.maps.Marker({map,position:rider,clickable:false,
                   title:stale?(ur?'آخری معلوم مقام':'Last rider position'):(ur?'رائیڈر':'Rider'),
                   icon:{path:google.maps.SymbolPath.CIRCLE,scale:9,fillColor:stale?'#68746b':'#265f80',fillOpacity:1,strokeColor:'#fff',strokeWeight:3}});
-                bounds.extend(rider);
+                include(rider);
                 mapMotion.rider(rider,p=>marker.setPosition(p));
               }
-              if(pickup&&drop&&(pickup.lat!==drop.lat||pickup.lng!==drop.lng)){
+              const road=rideTracking.roadPath(args.get('road'));
+              if(road.length){
+                new google.maps.Polyline({map,path:road,clickable:false,strokeColor:'#fff9ec',strokeWeight:8,strokeOpacity:.9});
+                new google.maps.Polyline({map,path:road,clickable:false,strokeColor:'#19634d',strokeWeight:5,strokeOpacity:1});
+                for(const p of road)include(p);
+              }
+              const device=point('device');
+              if(device){new google.maps.Marker({map,position:device,title:ur?'فون کا مقام':'Device GPS',icon:{path:google.maps.SymbolPath.CIRCLE,scale:7,fillColor:'#236a9b',fillOpacity:1,strokeColor:'white',strokeWeight:2}});include(device);}
+              if(!road.length&&pickup&&drop&&(pickup.lat!==drop.lat||pickup.lng!==drop.lng)){
                 const dash={path:'M 0,-1 0,1',strokeOpacity:1,strokeWeight:2,scale:2};
                 const line=new google.maps.Polyline({map,clickable:false,path:[pickup,drop],strokeColor:'#35755e',strokeOpacity:0,
                   icons:[{icon:dash,offset:'0',repeat:'12px'}]});
@@ -62,13 +78,25 @@ internal static class MapPage
                 const position={lat,lng};
                 new google.maps.Marker({map,position,clickable:false,label:{text:String(count),color:'#ffffff'},
                   icon:{path:google.maps.SymbolPath.CIRCLE,scale:13,fillColor:'#00695c',fillOpacity:1,strokeColor:'#ffffff',strokeWeight:2} });
-                hasZone=true;bounds.extend(position);
+                hasZone=true;include(position);
               }
-              if((pickup&&drop)||rider||hasZone)map.fitBounds(bounds,36);
+              if(rider)include(rider);
+              if((pickup&&drop)||rider||hasZone||device)fit();
+              let moving;
+              rideTracking.bind((position,stale,heading)=>{
+                const shape=rideTracking.shapes[args.get('vehicle')];
+                if(!moving)moving=new google.maps.Marker({map,clickable:false});
+                moving.setVisible(true);moving.setPosition(position);
+                moving.setTitle(stale?(ur?'آخری مقام':'Last rider position'):(ur?'رائیڈر':'Rider'));
+                moving.setIcon({path:shape||google.maps.SymbolPath.CIRCLE,scale:shape?1.5:8,rotation:heading??0,
+                  fillColor:stale?'#65736f':'#205a77',fillOpacity:1,strokeWeight:1.5,strokeColor:'white'});
+              },p=>{if(mapMotion.enabled())map.panTo(p);else map.setCenter(p);},()=>moving?.setVisible(false));
+              map.addListener('dragstart',()=>window.quettaManualCamera?.());
+
               if(args.get('select')==='1'){
                 const chosen=point('chosen');
                 const pin=new google.maps.Marker({map,position:chosen||undefined,visible:!!chosen});
-                if(chosen){bounds.extend(chosen);map.fitBounds(bounds,36);}
+                if(chosen){include(chosen);fit();}
                 window.quettaSetSelected=(lat,lng,recenter=false)=>{
                   if(!mapMotion.valid(lat,lng))return;
                   pin.setPosition({lat,lng});pin.setVisible(true);
@@ -77,9 +105,18 @@ internal static class MapPage
                   }
                   if(mapMotion.enabled()){pin.setAnimation(null);pin.setAnimation(google.maps.Animation.DROP);}
                 };
+                const precise=args.get('full')==='1';
+                const centerPin=document.getElementById('centerPin');
+                centerPin.hidden=document.getElementById('aim').hidden=!precise;
+                centerPin.textContent=ur?'نقشے کا مرکز منتخب کریں':'Use map center';
+                function choose(position){
+                  if(!position)return;
+                  window.quettaSetSelected(position.lat(),position.lng());
+                  location.href='quettaride://pin?lat='+position.lat()+'&lng='+position.lng();
+                }
+                centerPin.onclick=()=>{if(precise)choose(map.getCenter());};
                 map.addListener('click',e=>{
-                  window.quettaSetSelected(e.latLng.lat(),e.latLng.lng());
-                  location.href='quettaride://pin?lat='+e.latLng.lat()+'&lng='+e.latLng.lng();
+                  choose(e.latLng);
                 });
               }
             }

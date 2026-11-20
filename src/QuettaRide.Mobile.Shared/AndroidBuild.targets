@@ -12,12 +12,15 @@
   </ItemGroup>
   <ItemGroup>
     <AndroidResource Include="$(MSBuildThisFileDirectory)Images/vehicle_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
+    <AndroidResource Include="$(MSBuildThisFileDirectory)Sounds/qr_*.wav" Link="Resources/raw/%(Filename)%(Extension)" />
     <AndroidResource Include="$(MSBuildThisFileDirectory)Images/service_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
     <AndroidResource Include="$(MSBuildThisFileDirectory)Images/tab_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
     <AndroidResource Include="$(MSBuildThisFileDirectory)Images/quetta_street.jpg" Link="Resources/drawable-nodpi/quetta_street.jpg" />
   </ItemGroup>
   <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/street-map.html" LogicalName="quetta-map.html" /></ItemGroup>
   <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-motion.js" LogicalName="map-motion.js" /></ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/map-picker.css" LogicalName="map-picker.css" /></ItemGroup>
+  <ItemGroup><AndroidAsset Include="$(MSBuildThisFileDirectory)../QuettaRide.Api/wwwroot/ride-tracking.js" LogicalName="ride-tracking.js" /></ItemGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
   </PropertyGroup>

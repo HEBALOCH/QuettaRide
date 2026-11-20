@@ -13,7 +13,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
     int Setting(string name,int fallback)=>cfg.GetValue("Dispatch:"+name,fallback);
     static DateTime Now=>DateTime.UtcNow;
     public static bool Inside(Area a,double lat,double lng)=>a.Enabled&&Rules.Km(a.Lat,a.Lng,lat,lng)<=a.RadiusKm;
-    public async Task<object> Quote(Guid customer,EstimateRequest req)=>QuoteView(await CreateQuote(customer,req));
+    public async Task<object> Quote(Guid customer,EstimateRequest req) { var q=await CreateQuote(customer,req); return QuoteView(q,approach.Preview(q.Id)); }
     public async Task<Quote> CreateQuote(Guid customer,EstimateRequest req)
     {
         if(req.ServiceType is not ("Ride" or "Rental" or "Parcel" or "Shop"))throw new RuleError("Unknown booking service.",400);
@@ -39,9 +39,9 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var fare=rental?checked(rate.HourlyRatePaisa*req.RentalHours):checked((long)decimal.Ceiling(baseFare*(decimal)rate.FareMultiplierBps/(10_000m*policy.RoundTo))*policy.RoundTo);
         var q=new Quote{CustomerId=customer,AreaId=area.Id,PolicyId=policy.Id,VehicleType=req.VehicleType,ServiceType=req.ServiceType,RentalHours=req.RentalHours,HourlyRatePaisa=rental?rate.HourlyRatePaisa:0,Pickup=req.Pickup.Name,PickLat=req.Pickup.Lat,PickLng=req.Pickup.Lng,Destination=destination.Name,DropLat=destination.Lat,DropLng=destination.Lng,Metres=estimate.Metres,Seconds=estimate.Seconds,Provider=estimate.Provider,Fare=fare,Commission=Rules.Commission(fare,policy.CommissionBps),Expires=Now.AddMinutes(3)};
         q.FareBasisJson = FareBasis.Capture(policy, rate, baseFare, fare);
-        db.Add(q);return q;
+        db.Add(q);approach.RememberPreview(q.Id,estimate.EncodedPath);return q;
     }
-    public static object QuoteView(Quote q)=>new{q.Id,fareDetails=FareBasis.Read(q),q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
+    public static object QuoteView(Quote q,string? roadPath=null)=>new{q.Id,roadPath,fareDetails=FareBasis.Read(q),q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
     public async Task<Trip> Book(Guid customer,Booking req,bool shopCheckout=false,bool batchDispatch=false,bool customerChooses=false)
     {
         var key=Rules.Required(req.Operation,80);
@@ -314,11 +314,11 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var walletPaid=t.State=="Completed" && await db.Set<WalletEntry>().AnyAsync(x=>x.TripId==t.Id && x.Kind=="Fare");
         var photo=partner==null||!Rules.Assigned(t.State)?null:await db.Set<Document>().Where(d=>d.RiderId==partner.Id&&d.Kind=="photo"&&d.Status=="Approved").OrderByDescending(d=>d.Created).Select(d=>(Guid?)d.Id).FirstOrDefaultAsync();
         var parcel=ParcelFlow.View(await db.Set<Parcel>().FindAsync(t.Id),t,viewer,deliveryCodes);
-        return new{t.Id,t.State,t.CustomerChooses,t.Created,t.Completed,t.Note,quote=QuoteView(q),t.PickupDeadline,partner=partner?.Name,plate=bike?.Plate,photo,parcel,
+        return new{t.Id,t.State,t.CustomerChooses,t.Created,t.Completed,t.Note,quote=QuoteView(q,approach.Preview(q.Id)),t.PickupDeadline,partner=partner?.Name,plate=bike?.Plate,photo,parcel,
           approach=t is {State:"Assigned",RiderId:Guid rider}?await approach.For(rider,q):null,
           contact=Rules.Assigned(t.State)?(t.CustomerId==viewer?partner?.Phone:customer?.Phone):null,
           pin=t.CustomerId==viewer&&t.PinCipher!=null&&t.PinExpiry>Now?pins.Unprotect(t.PinCipher):null,
-          position=pos==null?null:new{pos.Lat,pos.Lng,pos.Observed,stale=pos.Observed<Now.AddSeconds(-Setting("FreshSeconds",90))},
+          position=pos==null||pos.Suspect?null:new{pos.Lat,pos.Lng,observed=DateTime.SpecifyKind(pos.Observed,DateTimeKind.Utc),pos.Accuracy,stale=pos.Observed<Now.AddSeconds(-Setting("FreshSeconds",90))},
             payment=walletPaid ? (object)new {method="Wallet",amount=q.Fare} : await CompanyBilling.Payment(db,t),walletPaid,
             sharingAvailable=t.CustomerId==viewer && Rules.Assigned(t.State) && TripSharing.BaseUrl(cfg)!=null,
           cash=cash==null?null:new{cash.Expected,collected=cash.Corrected??cash.Collected,reported=cash.Collected,cash.Commission,cash.Created},serverTime=Now};

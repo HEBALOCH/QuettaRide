@@ -18,7 +18,8 @@ public partial class Home
         }
         if (!services.Contains(service)) service = services[0];
         JourneyStops();
-        var map = BookingMap.Create(DevelopmentMap, api.Address, pickup, destination);
+        PlaceShortcuts();
+        var map = BookingMap.Create(DevelopmentMap, api.Address, pickup, destination,devicePoint:KnownDevicePoint());
         map.HeightRequest = pickup == null && destination == null ? 144 : 192;
         SemanticProperties.SetDescription(map, L("Pickup and destination overview", "پک اپ اور منزل کا نقشہ"));
         Body.Add(Panel(map, 0));
@@ -64,6 +65,7 @@ public partial class Home
         Button(chooseRider ? L("Find riders", "رائیڈرز تلاش کریں") : L("Confirm booking", "بکنگ کی تصدیق کریں"), async () =>
         {
             await api.Call(chooseRider ? "customer/ride-searches" : "customer/book", new { quoteId = estimate.Str("id"), operation = bookingKey, note, parcel=service=="Parcel"?ParcelBooking():null, companyId=billingCompanyId });
+            RideAudio.Play(RideCue.Confirm);
             ClearParcel();
             await Dashboard();
         });
@@ -73,8 +75,9 @@ public partial class Home
     Func<JsonNode, Task>? addressPicked;
     string? lastMapTrip;
     JsonNode? lastMapFix;
+    TripMapFeed? trackingMap;
 
-    void ShowTripMap(JsonNode quote, JsonNode? rider = null, string? tripId = null)
+    void ShowTripMap(JsonNode quote, JsonNode? rider = null, string? tripId = null,string state="")
     {
         var from = Point(quote.Str("pickup"), quote.Num("pickLat"), quote.Num("pickLng"));
         var to = Point(quote.Str("destination"), quote.Num("dropLat"), quote.Num("dropLng"));
@@ -87,24 +90,32 @@ public partial class Home
             previous = lastMapFix;
         lastMapTrip = tripId;
         lastMapFix = rider;
+        if(tripId!=null && trackingMap?.TripId!=tripId)trackingMap=new TripMapFeed(tripId);
+        var feed=tripId==null?null:trackingMap;
+        feed?.Update(rider);
         Body.Add(Panel(BookingMap.Create(DevelopmentMap, api.Address, from, to, rider: rider,
-            previousRider: previous, animateEntrance: !sameTrip), 0));
-        Link(L("Road directions", "راستہ دیکھیں"), L("Open in Google Maps", "گوگل میپس میں کھولیں"), async () =>
+            previousRider: previous, animateEntrance: !sameTrip,feed:feed,vehicle:quote.Str("vehicleType"),roadPath:quote.Str("roadPath")), 0));
+        bool toPickup=Partner && state is "Assigned" or "Arrived";
+        Link(toPickup?L("Navigate to pickup","پک اپ تک راستہ"):L("Road directions","سڑک کا راستہ"), L("Open in Google Maps","گوگل میپس میں کھولیں"), async () =>
         {
-            var mode = quote.Str("vehicleType") == "Bike" ? "two-wheeler" : "driving";
-            var url = FormattableString.Invariant($"https://www.google.com/maps/dir/?api=1&origin={from.Num("lat"):R},{from.Num("lng"):R}&destination={to.Num("lat"):R},{to.Num("lng"):R}&travelmode={mode}");
+            var mode=quote.Str("vehicleType")=="Bike"?"two-wheeler":"driving";
+            var target=toPickup?from:to;
+            var origin=tripId!=null && Partner?"":FormattableString.Invariant($"&origin={from.Num("lat"):R},{from.Num("lng"):R}");
+            var url=FormattableString.Invariant($"https://www.google.com/maps/dir/?api=1{origin}&destination={target.Num("lat"):R},{target.Num("lng"):R}&travelmode={mode}");
             await Launcher.Default.OpenAsync(url);
         });
     }
 
+    PlaceSearch? placeSearch;
     Func<Task>? addressBack;
-    JsonNode? searchPickup, searchDestination;
-    async Task Choose(bool origin, bool redraw = false, Func<JsonNode, Task>? onPick = null, Func<Task>? onBack = null,
+    JsonNode? searchPickup, searchDestination, phonePoint;
+    Task Choose(bool origin, bool redraw = false, Func<JsonNode, Task>? onPick = null, Func<Task>? onBack = null,
         string prefill = "", JsonNode? mapPickup = null, JsonNode? mapDestination = null)
     {
         if (!redraw) {
             searchTerm = prefill;
             chosenPin = null;
+            phonePoint = KnownDevicePoint();
             addressPicked = onPick;
             addressBack = onBack;
             searchPickup = mapPickup ?? pickup;
@@ -115,49 +126,115 @@ public partial class Home
         async Task Pick(JsonNode value)
         {
             if (addressPicked != null) { await addressPicked(value); return; }
-            if (origin) pickup = value; else destination = value;
+            if (origin) pickup = value; else {destination = value;await RememberDestination(value);}
             await Dashboard();
         }
         var field = Field(L("Search place or landmark", "جگہ یا نشانی تلاش کریں"), searchTerm);
         field.Placeholder = L("Place name", "جگہ کا نام");
         field.ReturnType = ReturnType.Search;
-        field.TextChanged += (_, e) => searchTerm = e.NewTextValue ?? "";
-        var results = new VerticalStackLayout { Spacing = 7 };
-        async Task Search()
+        field.MaxLength = 100;
+        field.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+        var results = new VerticalStackLayout { Spacing = 5 };
+        var status = Caption("");
+        status.IsVisible = false;
+        void Status(string message)
         {
-            var items = await api.Call("places?q=" + Uri.EscapeDataString(searchTerm));
-            results.Clear();
-            foreach (var item in items.AsArray())
-                if (item != null) results.Add(LinkRow(item.Str("name"), "", () => Pick(item)));
-            if (results.Children.Count == 0) results.Add(Caption(L("No places found. Try another name or choose a pin.", "کوئی جگہ نہیں ملی۔ دوسرا نام تلاش کریں یا نقشے پر مقام منتخب کریں۔")));
+            status.Text = message;
+            status.IsVisible = message.Length > 0;
         }
-        field.Completed += (_, _) => _ = Run(Search);
-        Button(L("Search", "تلاش کریں"), Search);
-        Button(L("Use current GPS location", "فون کا موجودہ مقام استعمال کریں"), async () =>
+        var search = new PlaceSearch(
+            (query, token) => api.Call("places?q=" + Uri.EscapeDataString(query), cancellationToken: token),
+            () =>
+            {
+                results.Clear();
+                Status(L("Searching places…", "جگہیں تلاش ہو رہی ہیں…"));
+            },
+            items =>
+            {
+                results.Clear();
+                Status(items.Count == 0 && searchTerm.Trim().Length > 0
+                    ? L("No places found. Try another name or choose on the map.", "کوئی جگہ نہیں ملی۔ دوسرا نام لکھیں یا نقشے پر جگہ چنیں۔") : "");
+                foreach (var item in items.OfType<JsonNode>())
+                {
+                    var detail=item.Str("area");
+                    if(phonePoint!=null && !RideClient.TestingBuild){
+                        var km=Location.CalculateDistance(phonePoint.Num("lat"),phonePoint.Num("lng"),item.Num("lat"),item.Num("lng"),DistanceUnits.Kilometers);
+                        detail=string.Join(" · ",new[]{detail,$"{km:0.0} "+L("km from your phone","کلومیٹر فون سے")}.Where(t=>t.Length>0));
+                    }
+                    var row = LinkRow(item.Str("name"), detail, () => Pick(item), "service_location");
+                    AnimateSearchRow(row, results.Children.Count);
+                    results.Add(row);
+                }
+            },
+            () => Status(L("Places could not load. Tap Search to retry or choose on the map.",
+                "جگہیں لوڈ نہیں ہو سکیں۔ دوبارہ تلاش کریں یا نقشے پر جگہ چنیں۔")));
+        placeSearch = search;
+        field.TextChanged += (_, e) =>
         {
-            var pos = await Fix();
-            await Pick(Point(L("Current location", "موجودہ مقام"), pos.Latitude, pos.Longitude));
-        }, true);
+            if (placeSearch != search) return;
+            searchTerm = e.NewTextValue ?? "";
+            _ = search.Update(searchTerm, false, DevelopmentMap);
+        };
+        Task Submit() => search.Update(searchTerm, true, DevelopmentMap);
+        field.Completed += (_, _) => _ = Submit();
+        Button(L("Search", "تلاش کریں"), () => { _ = Submit(); return Task.CompletedTask; });
+        Body.Add(status);
         Body.Add(results);
-        Section(L("Choose on the map", "نقشے پر مقام منتخب کریں"));
-        var pin = ActionButton(L("Use selected map pin", "منتخب مقام استعمال کریں"), async () =>
-        {
-            if (chosenPin != null) await Pick(chosenPin);
+        var mapHost=new Grid();
+        var address=Copy("",16,true);
+        var coordinates=Caption("");
+        var card=new VerticalStackLayout {Spacing=3};card.Add(address);card.Add(coordinates);
+        var confirmation=Panel(card,12);
+        var pin=ActionButton(origin?L("Confirm pickup","پک اپ کی تصدیق"):L("Confirm destination","منزل کی تصدیق"),async ()=>{
+            if(chosenPin!=null)await Pick(chosenPin);
         });
-        pin.IsEnabled = chosenPin != null;
-        pin.Opacity = pin.IsEnabled ? 1 : .58;
-        var map = BookingMap.Create(DevelopmentMap, api.Address, searchPickup, searchDestination, (lat, lng) =>
-        {
-            chosenPin = Point(L("Map pin", "نقشے کا مقام"), lat, lng);
-            pin.IsEnabled = true;
-            pin.Opacity = 1;
-            Feedback($"{L("Selected pin", "منتخب مقام")} · {lat:F5}, {lng:F5}");
-        });
-        SemanticProperties.SetDescription(map, L("Map for selecting a pickup or destination pin", "روانگی یا منزل کا مقام منتخب کرنے کا نقشہ"));
-        Body.Add(Panel(map, 0));
-        Body.Add(pin);
+        void RenderChoice(){
+            confirmation.IsVisible=pin.IsEnabled=chosenPin!=null;
+            pin.Opacity=pin.IsEnabled?1:.55;
+            if(chosenPin==null)return;
+            address.Text=chosenPin.Str("name");
+            coordinates.Text=FormattableString.Invariant($"{chosenPin.Num("lat"):F5}, {chosenPin.Num("lng"):F5}");
+            if(chosenPin["accuracy"]!=null)coordinates.Text+="  ± "+chosenPin.Num("accuracy").ToString("0")+" m";
+        }
+        async Task ResolvePin(JsonNode point){
+            // Coalesce taps and ignore a response after a different pin or screen is selected.
+            await Task.Delay(350);
+            if(placeSearch!=search || chosenPin!=point)return;
+            var name=await NearbyAddress(point.Num("lat"),point.Num("lng"));
+            if(placeSearch==search && chosenPin==point && name!=null){point["name"]=name;RenderChoice();}
+        }
+        void ShowMap(){
+            mapHost.Clear();
+            var map=BookingMap.Create(DevelopmentMap,api.Address,searchPickup,searchDestination,(lat,lng)=>{
+                chosenPin=Point(L("Map pin","نقشے کا مقام"),lat,lng);
+                RenderChoice();_=ResolvePin(chosenPin);
+            },selectedPoint:chosenPin,devicePoint:phonePoint);
+            SemanticProperties.SetDescription(map,L("Choose a point on the map","نقشے پر مقام چنیں"));
+            mapHost.Add(map);
+        }
+        var settings=ActionButton(L("Open Android settings","اینڈرائیڈ سیٹنگز کھولیں"),()=>{AppInfo.ShowSettingsUI();return Task.CompletedTask;},true);
+        settings.IsVisible=false;
+        Button(RideClient.TestingBuild?L("Use test location in Quetta","کوئٹہ کا ٹیسٹ مقام استعمال کریں"):L("Use current GPS location","فون کا موجودہ مقام استعمال کریں"),async ()=>{
+            Location pos;
+            try{pos=await Fix();}
+            catch(FeatureNotEnabledException){Feedback(L("Turn on Android Location, then retry or select a map pin.","فون کا مقام آن کریں یا نقشے سے مقام چنیں۔"),true);return;}
+            catch(PermissionException){Feedback(L("Allow location in Android settings or select a map pin.","سیٹنگز میں اجازت دیں یا نقشے سے مقام چنیں۔"),true);settings.IsVisible=true;return;}
+            if(placeSearch!=search)return;
+            settings.IsVisible=false;
+            chosenPin=Point(RideClient.TestingBuild?L("Quetta test location","کوئٹہ کا ٹیسٹ مقام"):L("Current GPS location","فون کا موجودہ مقام"),pos.Latitude,pos.Longitude);
+            if(!RideClient.TestingBuild && pos.Accuracy is >0)chosenPin["accuracy"]=pos.Accuracy.Value;
+            phonePoint=RideClient.TestingBuild?null:chosenPin.DeepClone();
+            RenderChoice();ShowMap();
+            if(!RideClient.TestingBuild)_=ResolvePin(chosenPin);
+            await PageScroll.ScrollToAsync(mapHost,ScrollToPosition.Start,false);
+        },true);
+        Body.Add(settings);
+        Section(L("Choose on the map","نقشے سے مقام چنیں"));
+        ShowMap();RenderChoice();
+        Body.Add(Panel(mapHost,0));Body.Add(confirmation);Body.Add(pin);
         Back(addressBack);
-        if (DevelopmentMap || searchTerm.Length > 0) await Search();
+        _ = Submit();
+        return Task.CompletedTask;
     }
 
     static JsonNode Point(string name, double lat, double lng) =>
@@ -167,7 +244,7 @@ public partial class Home
     {
         if (RideClient.TestingBuild) return new Location(30.1943, 67.0000) { Accuracy = 6, Timestamp = DateTimeOffset.UtcNow };
         if (await Permissions.RequestAsync<Permissions.LocationWhenInUse>() != PermissionStatus.Granted)
-            throw new Exception(L("Allow location in Android settings to use GPS.", "جی پی ایس کے لیے اینڈرائیڈ کی ترتیبات میں مقام کی اجازت دیں۔"));
+            throw new PermissionException(L("Allow location in Android settings to use GPS.", "جی پی ایس کے لیے اینڈرائیڈ کی ترتیبات میں مقام کی اجازت دیں۔"));
         return await Geolocation.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.High, TimeSpan.FromSeconds(18)))
             ?? throw new Exception(L("GPS could not get a location. Try again with a clearer view of the sky.", "جی پی ایس کو مقام نہیں ملا۔ کھلی جگہ پر دوبارہ کوشش کریں۔"));
     }

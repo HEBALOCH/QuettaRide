@@ -8,10 +8,16 @@ internal static class BookingMap
 {
     public static View Create(bool simulation, string address, JsonNode? pickup, JsonNode? destination,
         Action<double,double>? picked = null, JsonArray? zones = null, JsonNode? rider = null, bool fullScreen = false,
-        JsonNode? previousRider = null, bool animateEntrance = true, JsonNode? selectedPoint = null)
+        JsonNode? previousRider = null, bool animateEntrance = true, JsonNode? selectedPoint = null,
+        TripMapFeed? feed=null, string vehicle="", string roadPath="", JsonNode? devicePoint=null)
     {
         bool urdu = Preferences.Get("urdu", false);
         var parts = new List<string> { picked == null ? "select=0" : "select=1", urdu ? "lang=ur" : "lang=en" };
+        if (fullScreen) parts.Add("full=1");
+        if(feed!=null)parts.Add("track=1");
+        if(vehicle is "Car" or "Bike" or "Rickshaw")parts.Add("vehicle="+vehicle);
+        if(!simulation && roadPath.Length is >0 and <=16000)parts.Add("road="+Uri.EscapeDataString(roadPath));
+        Add("device",devicePoint);
         Add("rider",rider);
         Add("prior",previousRider);
         Add("chosen",selectedPoint);
@@ -52,6 +58,7 @@ internal static class BookingMap
                 picked?.Invoke(lat,lng);
             }
         };
+        feed?.Attach(web);
         web.Source=url;
         web.HeightRequest=-1;
         if (fullScreen) {
@@ -85,7 +92,7 @@ internal static class BookingMap
             expand.IsEnabled=false;
             try {
                 var close = new Button { Text=urdu ? "\u0648\u0627\u067e\u0633" : "Back to ride" };
-                var full = new Grid { RowDefinitions={new RowDefinition(GridLength.Auto),new RowDefinition(GridLength.Star)} };
+                var full = new Grid { RowDefinitions={new RowDefinition(GridLength.Auto),new RowDefinition(GridLength.Star),new RowDefinition(GridLength.Auto)} };
                 full.Add(close);
                 var modal = new ContentPage { Content=full };
                 async Task Close() {
@@ -101,7 +108,14 @@ internal static class BookingMap
                             $"window.quettaSetSelected && window.quettaSetSelected({lat:R},{lng:R},true)"));
                 }
                 full.Add(Create(simulation,address,pickup,destination,picked==null?null:Choose,zones,rider,true,
-                    selectedPoint: selectedPoint),0,1);
+                    selectedPoint: selectedPoint,feed:feed,vehicle:vehicle,roadPath:roadPath,devicePoint:devicePoint),0,1);
+                if(picked==null && pickup!=null && destination!=null)
+                    full.Add(RouteSheet(urdu,pickup,destination),0,2);
+                if(feed!=null){
+                    CancellationTokenSource? watch=null;
+                    modal.Appearing+=(_,_)=>{watch?.Cancel();watch=new();_=feed.WatchExpanded(watch.Token);};
+                    modal.Disappearing+=(_,_)=>{watch?.Cancel();watch?.Dispose();watch=null;};
+                }
                 await container.Navigation.PushModalAsync(modal);
             }
             finally { expand.IsEnabled=true; }
@@ -119,5 +133,27 @@ internal static class BookingMap
             foreach (var key in new[]{"lat","lng"})
                 parts.Add(prefix+(key=="lat"?"Lat":"Lng")+"="+point.Num(key).ToString("R",CultureInfo.InvariantCulture));
         }
+    }
+
+    static View RouteSheet(bool urdu,JsonNode pickup,JsonNode drop)
+    {
+        var details=new VerticalStackLayout {Spacing=4,IsVisible=false,Padding=new Thickness(16,3,16,13)};
+        foreach(var (label,point) in new[]{(urdu?"پک اپ":"Pickup",pickup),(urdu?"منزل":"Destination",drop)})
+            details.Add(new Label {Text=label+" · "+point.Str("name"),FontSize=16,TextColor=Color.FromArgb("#173E32")});
+        var sheet=new VerticalStackLayout{BackgroundColor=Color.FromArgb("#FFF8EB")};
+        var toggle=new Button{Text=urdu?"سفر کی تفصیل":"Show trip stops",MinimumHeightRequest=48,
+            BackgroundColor=Colors.Transparent,TextColor=Color.FromArgb("#174B39"),TextTransform=TextTransform.None};
+        bool open=false;
+        toggle.Clicked+=(_,_)=>{
+            open=!open;
+            details.AbortAnimation("TripStops");
+            toggle.Text=open?(urdu?"تفصیل بند کریں":"Hide trip stops"):(urdu?"سفر کی تفصیل":"Show trip stops");
+            if(!Android.Animation.ValueAnimator.AreAnimatorsEnabled()){details.IsVisible=open;details.TranslationY=0;details.Opacity=1;return;}
+            details.IsVisible=true;
+            bool target=open;
+            new Animation(p=>{details.TranslationY=(1-p)*7;details.Opacity=p;},target?0:1,target?1:0,Easing.CubicOut)
+                .Commit(details,"TripStops",length:150,finished:(_,cancelled)=>{if(!cancelled)details.IsVisible=target;});
+        };
+        sheet.Add(toggle);sheet.Add(details);return sheet;
     }
 }

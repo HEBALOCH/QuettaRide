@@ -87,6 +87,7 @@ public partial class Home
             if (amount == null || amount.Value != (long)parcel.Num("codPaisa"))
                 throw new InvalidOperationException(L("Enter the exact goods cash received.", "سامان کی وصول شدہ درست رقم درج کریں۔"));
             await api.Call("trips/" + id, new { action = "complete", deliveryCode, codCollectedPaisa = amount.Value });
+            RideAudio.Play(RideCue.Confirm);
             deliveryTrip = deliveryCode = goodsReceived = "";
             await Details(id);
         });

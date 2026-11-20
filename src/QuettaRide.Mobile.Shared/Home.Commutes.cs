@@ -70,6 +70,7 @@ public partial class Home
            route+"\n"+CommuteDate(row)+"\n"+action+"\n"+row.Money("seatFarePaisa")+L(" per departure"," فی سفر"),
            L("Confirm","تصدیق"),L("Back","واپس")))return;
         await api.Call("customer/commutes/"+row.Str("id")+(reserved?"/cancel":"/reserve"),new{series=action==series});
+        RideAudio.Play(reserved ? RideCue.Cancel : RideCue.Confirm);
         await CommuteHome(commutePage);
         Feedback(reserved?L("Reservation cancelled","نشست منسوخ کر دی گئی"):L("Seat reserved","نشست محفوظ کر دی گئی"));
     }

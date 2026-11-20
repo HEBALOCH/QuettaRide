@@ -166,6 +166,7 @@ public partial class Home
                 Feedback(L("Selection could not be confirmed. ", "انتخاب کی تصدیق نہیں ہوئی۔ ") + ex.Message, true);
             return;
         }
+        RideAudio.Play(RideCue.Confirm);
         await Dashboard();
     }
 

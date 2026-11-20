@@ -10,6 +10,49 @@ const motion = load('wwwroot/map-motion.js');
 const street = load('wwwroot/street-map.html').match(/<script>\s*('use strict';[\s\S]+?)<\/script>/)[1];
 const google = load('MapPage.cs').match(/(function initMap\(\)[\s\S]+?)<\/script>/)[1];
 const fixes = 'priorLat=30.19&priorLng=67.01&riderLat=30.191&riderLng=67.012';
+test('road geometry decodes signed coordinate deltas and rejects incomplete data',()=>{
+    const f=fixture('');
+    const road=f.run("rideTracking.roadPath('_p~iF~ps|U_ulLnnqC_mqNvxq`@')");
+    assert.equal(road.length,3);
+    assert.equal(road[0].lat,38.5);assert.equal(road[2].lng,-126.453);
+    assert.equal(f.run("rideTracking.roadPath('_______').length"),0);
+});
+test('live rider keeps newest fix, pauses follow after manual movement, marks stale and hides on release',()=>{
+    const f=fixture('track=1&motion=0');
+    let expire,hidden=0;
+    f.ctx.setTimeout=fn=>{expire=fn;return 1;};f.ctx.clearTimeout=()=>{};
+    const positions=[],camera=[];
+    f.ctx.draw=(p,stale,heading)=>positions.push({p,stale,heading});
+    f.ctx.center=p=>camera.push(p);f.ctx.hide=()=>hidden++;
+    f.run('rideTracking.bind(draw,center,hide)');
+    const now=Date.now(),fix=(lng,age)=>({lat:30,lng,accuracy:5,observed:new Date(now+age).toISOString()});
+    const update=f.ctx.window.quettaTrack;
+    update(1,fix(67,-12000));f.get('followRider').onclick();
+    update(2,fix(67.001,-6000));
+    assert.equal(Math.round(positions.at(-1).heading),90);
+    const count=positions.length;update(3,fix(67,-15000));assert.equal(positions.length,count);
+    f.ctx.window.quettaManualCamera();
+    update(4,fix(67.0015,0));assert.equal(camera.length,2);
+    expire();assert.equal(positions.at(-1).stale,true);
+    update(5,null);assert.equal(hidden,1);assert.ok(f.get('followRider').hidden);
+});
+test('GPS noise stays put and an impossible jump cannot poison the next fix',()=>{
+    const f=fixture('track=1&motion=0');
+    const points=[],camera=[];
+    f.ctx.setTimeout=()=>1; f.ctx.clearTimeout=()=>{};
+    f.ctx.draw=p=>points.push(p); f.ctx.center=p=>camera.push(p);
+    f.run('rideTracking.bind(draw,center,()=>{})');
+    const update=f.ctx.window.quettaTrack, now=Date.now();
+    const fix=(lng,seconds)=>({lat:30,lng,accuracy:12,observed:new Date(now+seconds*1000).toISOString()});
+    update(1,fix(67,-16)); f.get('followRider').onclick();
+    update(2,fix(67.00004,-12));
+    assert.equal(points.at(-1).lng,67); assert.equal(camera.length,1);
+    const before=points.length;
+    update(3,fix(68,-10)); update(4,fix(68,120));
+    assert.equal(points.length,before);
+    update(5,fix(67.00035,-5));
+    assert.equal(points.at(-1).lng,67.00035); assert.equal(camera.length,2);
+});
 function fixture(fragment) {
     const frames = [], animations = [], ids = new Map();
     class Element {
@@ -31,6 +74,7 @@ function fixture(fragment) {
         document, matchMedia: () => ({ matches: false }), performance: { now: () => 0 },
         requestAnimationFrame: cb => frames.push(cb), Image: Element, ResizeObserver: class { observe() {} } });
     vm.runInContext(motion, ctx);
+    vm.runInContext(load("wwwroot/ride-tracking.js"),ctx);
     vm.runInContext(load('wwwroot/zone-shapes.js'),ctx);
     return { ctx, get, frames, animations, run: code => vm.runInContext(code, ctx) };
 }
@@ -87,12 +131,32 @@ for(const reduced of [false,true]) test('street map gestures, Fit, offline retry
     assert.match(f.ctx.location.href,/^quettaride:\/\/pin\?lat=/);
     assert.equal(f.animations.length>0,!reduced);
 });
+test('full-screen street picker uses the panned center, and resizing preserves manual zoom', () => {
+    const f=fixture(trip+'&full=1&motion=0');
+    let resize;
+    f.ctx.ResizeObserver=class {constructor(callback){resize=callback;} observe(){}};
+    f.run(street);
+    assert.equal(f.get('aim').hidden,false);
+    f.get('plus').onclick();
+    f.get('map').onkeydown({key:'ArrowRight',preventDefault(){}});
+    const before=f.run('[cx,cy,z].join(",")');
+    f.get('map').clientHeight=320;resize();
+    assert.equal(f.run('[cx,cy,z].join(",")'),before);
+    f.get('centerPin').onclick();
+    const coords=new URL(f.ctx.location.href).searchParams;
+    assert.ok(Math.abs(Number(coords.get('lng'))-f.run('cx*360-180'))<1e-7);
+    assert.ok(f.run('Math.abs(selected.xy[1]-cy)<1e-10'));
+    const readOnly=fixture('full=1&select=0');readOnly.run(street);
+    assert.equal(readOnly.get('centerPin').hidden,true);
+    readOnly.get('centerPin').onclick();assert.equal(readOnly.ctx.location.href,undefined);
+});
 test('Google provider creates trip guide, reuses chosen marker and sends native tap coordinates', () => {
-    const f=fixture(trip+'&'+fixes);
+    const f=fixture(trip+'&'+fixes+'&full=1');
     const markers=[], lines=[];
     let map;
     class MapDouble {
         constructor(){map=this;} fitBounds(){} getBounds(){return {contains:()=>false};}
+        getCenter(){return {lat:()=>30.18,lng:()=>67.01};}
         addListener(name,callback){this[name]=callback;} panTo(p){this.center=p;}
     }
     f.ctx.google={maps:{Map:MapDouble,LatLngBounds:class{extend(){}}, SymbolPath:{CIRCLE:1}, Animation:{DROP:1},
@@ -108,4 +172,6 @@ test('Google provider creates trip guide, reuses chosen marker and sends native 
     map.click({latLng:{lat:()=>30.21,lng:()=>67.03}});
     assert.equal(f.ctx.location.href,'quettaride://pin?lat=30.21&lng=67.03');
     assert.equal(markers[3].position.lng,67.03);
+    f.get('centerPin').onclick();
+    assert.equal(f.ctx.location.href,'quettaride://pin?lat=30.18&lng=67.01');
 });

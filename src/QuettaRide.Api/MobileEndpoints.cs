@@ -42,7 +42,8 @@ public static class MobileEndpoints
             return Results.NoContent();
         });
         m.MapPost("/device",async(DeviceInput input,ClaimsPrincipal u,RideDb db)=>{var token=Rules.Required(input.Token,4096);var d=await db.Set<Device>().SingleOrDefaultAsync(x=>x.Token==token);if(d==null){d=new Device{Token=token};db.Add(d);}d.AccountId=u.Id();d.Updated=DateTime.UtcNow;return Results.NoContent();});
-        m.MapGet("/places",(string? q,IAddresses maps)=>maps.Search((q??"").Length<=100?q??"":throw new RuleError("Search too long.",400)));
+        m.MapGet("/places",(string? q,IAddresses maps,CancellationToken cancellationToken)=>
+            maps.Search((q??"").Length<=100?q??"":throw new RuleError("Search too long.",400),cancellationToken));
         c.MapGet("/availability",(double lat,double lng,string vehicleType,Rides rides)=>rides.Availability(lat,lng,vehicleType));
         c.MapPost("/quotes",(EstimateRequest req,ClaimsPrincipal u,Rides rides)=>rides.Quote(u.Id(),req));
         c.MapGet("/companies",async(ClaimsPrincipal u,RideDb db)=>await CompanyBilling.Choices(db,u.Id()).OrderBy(x=>x.Name).ThenBy(x=>x.Id).Select(x=>new{x.Id,x.Name}).ToListAsync());

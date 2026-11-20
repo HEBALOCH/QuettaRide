@@ -65,7 +65,7 @@ public sealed class RideClient
         await SecureStorage.SetAsync(AccessKey,n.Str("accessToken"));await SecureStorage.SetAsync(RefreshKey,n.Str("refreshToken"));LoggedIn=true;
     }
     public void Clear(){SecureStorage.Remove(AccessKey);SecureStorage.Remove(RefreshKey);PushRegistration.Clear();LoggedIn=false;}
-    public async Task<JsonNode> Call(string route,object? data=null,byte[]? file=null)
+    public async Task<JsonNode> Call(string route,object? data=null,byte[]? file=null,CancellationToken cancellationToken=default)
     {
         var auth=LoggedIn&&!route.StartsWith("auth/request")&&!route.StartsWith("auth/verify");var token=auth?await SecureStorage.GetAsync(AccessKey):null;
         HttpRequestMessage Request(string path,object? body,byte[]? bytes,string? bearer){
@@ -74,10 +74,10 @@ public sealed class RideClient
             if(bytes!=null)request.Content=new ByteArrayContent(bytes);else if(body!=null)request.Content=JsonContent.Create(body);
             return request;
         }
-        async Task<HttpResponseMessage> Send(string? bearer){using var request=Request(route,data,file,bearer);return await http.SendAsync(request);}
+        async Task<HttpResponseMessage> Send(string? bearer){using var request=Request(route,data,file,bearer);return await http.SendAsync(request,cancellationToken);}
         var response=await Send(token);
         if(response.StatusCode==HttpStatusCode.Unauthorized&&auth){
-            response.Dispose();await rotate.WaitAsync();
+            response.Dispose();await rotate.WaitAsync(cancellationToken);
             try{
                 if(token==await SecureStorage.GetAsync(AccessKey)){
                     using var req=Request("auth/refresh",new{token=await SecureStorage.GetAsync(RefreshKey)},null,null);
