@@ -27,6 +27,21 @@ jobs:
             [[ $code == 200 ]] || ok=false
           done
           "$ok"
+      - name: Check published pilot downloads and activation
+        run: |
+          set -euo pipefail
+          for role in Customer Rider; do
+            apk="QuettaRide-$role-Test.apk"
+            curl -fsS --retry 2 --max-time 90 "https://ride.sarpadi.com/downloads/$apk" -o "$RUNNER_TEMP/$apk"
+            unzip -tq "$RUNNER_TEMP/$apk" >/dev/null
+            sha256sum "$RUNNER_TEMP/$apk"
+          done
+          status=$(curl -sS --max-time 12 -o "$RUNNER_TEMP/pilot-info.json" -w '%{http_code}' https://ride.sarpadi.com/testing/api/info)
+          case "$status" in
+            200) python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["development"] is True' "$RUNNER_TEMP/pilot-info.json"; echo "Pilot active" ;;
+            404|410) echo "Pilot inactive (HTTP $status)" ;;
+            *) echo "Unexpected pilot response $status"; exit 1 ;;
+          esac
       - name: Report live staff sign-in fields
         run: |
           set -euo pipefail
