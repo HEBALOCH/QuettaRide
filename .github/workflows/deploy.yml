@@ -92,6 +92,6 @@ jobs:
             "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
           fi
           curl -fsS --max-time 15 --retry 5 https://ride.sarpadi.com/health/ready
-          curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; assert json.load(sys.stdin)["development"] is False'
+          curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; info=json.load(sys.stdin); assert info["development"] is False; print("Configured public contact and transfer options", {"phone":bool(info["supportPhone"]),"WhatsApp":bool(info["supportWhatsApp"]),**{k:bool(v) for k,v in info["paymentChannels"].items()}})'
           curl -fsS --max-time 15 https://ride.sarpadi.com/admin/login | grep -qi password
           curl -fsS --max-time 15 https://ride.sarpadi.com/test | grep -F 'Download rider APK' > /dev/null
