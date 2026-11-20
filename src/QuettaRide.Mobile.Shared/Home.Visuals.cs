@@ -190,11 +190,11 @@ public partial class Home
         var grid = new Grid { ColumnSpacing = 6 };
         foreach (var type in available.Distinct())
         {
-            bool selected = type == vehicle;
+            bool selected = type == (service=="Parcel"?"Parcel":vehicle);
             int column = grid.ColumnDefinitions.Count;
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var stack = new VerticalStackLayout { Spacing = 3, Padding = new Thickness(2, 8) };
-            stack.Add(VehiclePicture(type, 32));
+            stack.Add(type=="Parcel"?new Image{Source="service_parcel",HeightRequest=32,Aspect=Aspect.AspectFit}:VehiclePicture(type, 32));
             var label = Copy(VehicleName(type), 15, selected);
             label.HorizontalTextAlignment = TextAlignment.Center;
             stack.Add(label);
@@ -210,7 +210,7 @@ public partial class Home
             SemanticProperties.SetDescription(action, VehicleName(type) + (selected ? L(", selected", "، منتخب") : ""));
             action.Clicked += (_, _) =>
             {
-                if (vehicle != type) _ = Run(async () => { vehicle = type; await Dashboard(); });
+                if (!selected) _ = Run(async () => { service=type=="Parcel"?"Parcel":"Ride";vehicle=type=="Parcel"?"Bike":type;await Dashboard(); });
             };
             content.Add(action);
             var tile = Panel(content, 0, 15);

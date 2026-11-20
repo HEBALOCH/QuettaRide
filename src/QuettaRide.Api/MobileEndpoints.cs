@@ -14,6 +14,7 @@ public static class MobileEndpoints
         TripIncidents.Map(m);
         var c=m.MapGroup("/customer").RequireAuthorization("Customer");
         Rides.MapSelection(c);
+        Rides.MapCommunication(m,c);
         DeliveryBatches.Map(c);
         var p=m.MapGroup("/partner").RequireAuthorization("Partner");
         p.MapGet("/bonuses",(ClaimsPrincipal user,RideDb db)=>PartnerBonuses.Progress(db,user.Id()));
@@ -49,7 +50,9 @@ public static class MobileEndpoints
         c.MapGet("/companies",async(ClaimsPrincipal u,RideDb db)=>await CompanyBilling.Choices(db,u.Id()).OrderBy(x=>x.Name).ThenBy(x=>x.Id).Select(x=>new{x.Id,x.Name}).ToListAsync());
         c.MapPost("/book",async(Booking req,ClaimsPrincipal u,Rides rides)=>{var t=await rides.Book(u.Id(),req);return new{t.Id,t.State};});
         m.MapGet("/active",async(ClaimsPrincipal u,Rides rides)=>{var t=await rides.Current(u.Id());return Results.Ok(new{trip=t==null?null:await rides.View(t,u.Id())});});
-        m.MapGet("/history",async(int? page,ClaimsPrincipal u,RideDb db)=>await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id where t.CustomerId==u.Id()||t.RiderId==u.Id() orderby t.Created descending select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType,q.RentalHours}).Skip(Math.Clamp(page??0,0,10000)*30).Take(30).ToListAsync());
+        m.MapGet("/history",async(int? page,ClaimsPrincipal u,RideDb db)=>await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id
+            where (t.CustomerId==u.Id()||t.RiderId==u.Id()) && t.State=="Completed"
+            orderby t.Created descending, t.Id descending select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType,q.RentalHours}).Skip(Math.Clamp(page??0,0,10000)*30).Take(30).ToListAsync());
         m.MapGet("/trips/{id:guid}",async(Guid id,ClaimsPrincipal u,Rides rides,RideDb db)=>{var t=await Owned(id,u,db);return await rides.View(t,u.Id());});
         m.MapPost("/trips/{id:guid}",(Guid id,TripCommand req,ClaimsPrincipal u,Rides rides)=>rides.Command(u.Id(),id,req));
         m.MapPost("/trips/{id:guid}/support",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{await Owned(id,u,db);var s=new Ticket{TripId=id,AccountId=u.Id(),Message=Rules.Required(req.Message,1200),Created=DateTime.UtcNow};db.Add(s);return new{s.Id,s.Status};});
@@ -60,7 +63,7 @@ public static class MobileEndpoints
         p.MapGet("/offers",async(ClaimsPrincipal u,RideDb db,PickupRoute approach)=>{
             var rows=await (from o in db.Set<Offer>() join t in db.Set<Trip>() on o.TripId equals t.Id join q in db.Set<Quote>() on t.QuoteId equals q.Id
             where o.RiderId==u.Id()&&(o.State=="Pending"||o.State=="Proposed")&&t.State=="Searching"&&o.Expires>DateTime.UtcNow orderby o.Expires
-            select new{o.Id,o.TripId,o.State,t.CustomerChooses,o.Expires,o.PickupKm,quote=q}).Take(30).ToListAsync();
+            select new{o.Id,o.TripId,o.State,t.CustomerChooses,o.Expires,o.PickupKm,quote=q, customerName=db.Set<Account>().Where(a=>a.Id==t.CustomerId).Select(a=>a.Name).FirstOrDefault()}).Take(30).ToListAsync();
             var result=new List<object>();
             if(rows.Count==0)return result;
             var zones=await MapZones.Active(db);
@@ -69,7 +72,7 @@ public static class MobileEndpoints
                 var q=row.quote;
                 if(position==null || !MapZones.CanOffer(zones,q,position))continue;
                 var route=await approach.For(u.Id(),q);
-                if(row.Expires>DateTime.UtcNow)result.Add(new{row.Id,row.TripId,row.State,row.CustomerChooses,row.Expires,row.PickupKm,serverTime=DateTime.UtcNow,approach=route,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Fare,q.Commission,q.Metres,q.Seconds,q.Provider});
+                if(row.Expires>DateTime.UtcNow)result.Add(new{row.Id,row.TripId,row.State,row.customerName,row.CustomerChooses,row.Expires,row.PickupKm,serverTime=DateTime.UtcNow,approach=route,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Fare,q.Commission,q.Metres,q.Seconds,q.Provider});
             }
             return result;
         });

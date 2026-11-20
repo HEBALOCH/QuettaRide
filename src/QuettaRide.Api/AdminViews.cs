@@ -194,10 +194,12 @@ public static partial class AdminEndpoints
         if(!ctx.User.IsInRole("Administrator")) return Results.Forbid();
         var token=Token(ctx,af);
         var prefs=await db.Set<OperationsPreferences>().FindAsync(1);
+        var channels=await db.Set<RideChannels>().FindAsync(1);
+        string Channel(string label,string key,string? value)=>$"<label>{label}<input name='{key}' maxlength='400' value='{E(value??"")}'></label>";
         var body=new StringBuilder(Panel("Support contact & alerts",Form("/admin/operations",token,
             "<label>Verified support phone<input type=tel name=phone value='"+E(prefs?.SupportPhone??cfg["Support:Phone"])+"' placeholder='+92…'></label>"+
             "<label>Staffed hours (Quetta)<input name=hours maxlength=160 value='"+E(prefs?.SupportHours??cfg["Support:Hours"])+"'></label>"+
-            Check("push","Send Android push alerts",prefs?.PushEnabled!=false),"Save contact and alerts")));
+            Channel("WhatsApp support number","whatsapp",channels?.WhatsApp)+Channel("JazzCash wallet top-up instructions","jazzcash",channels?.JazzCash)+Channel("Easypaisa wallet top-up instructions","easypaisa",channels?.Easypaisa)+Channel("Bank transfer wallet top-up instructions","bank",channels?.Bank)+Check("push","Send Android push alerts",prefs?.PushEnabled!=false),"Save contact and alerts")));
         var index=Math.Clamp(page??0,0,10000);
         var admins=(await users.GetUsersInRoleAsync("Administrator")).Select(u=>u.Id).ToList();
         admins.AddRange((await users.GetUsersInRoleAsync(StaffAccess.Scoped)).Select(u=>u.Id));

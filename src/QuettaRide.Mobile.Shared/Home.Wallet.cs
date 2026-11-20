@@ -39,7 +39,7 @@ public partial class Home
         Back(Account);
     }
 
-    void WalletRequestForm(bool withdraw)
+    void WalletRequestForm(bool withdraw,string channel="")
     {
         var amount = Field(L("Amount in PKR", "رقم روپے میں"), keyboard: Keyboard.Numeric);
         var reference = withdraw ? null : Field(L("Transfer reference including bank or provider", "بینک یا سروس سمیت منتقلی کا حوالہ"));
@@ -57,7 +57,7 @@ public partial class Home
                 Feedback(L("Enter the transfer reference.", "منتقلی کا حوالہ درج کریں۔"),true);
                 return;
             }
-            await api.Call(withdraw ? "wallet/withdraw" : "wallet/deposit", new { amount=(long)(rupees*100), operation, reference=reference?.Text });
+            await api.Call(withdraw ? "wallet/withdraw" : "wallet/deposit", new { amount=(long)(rupees*100), operation, reference=withdraw?null:(channel.Length>0?channel+" · ":"")+reference?.Text });
             await WalletHome();
         }, secondary:true);
     }

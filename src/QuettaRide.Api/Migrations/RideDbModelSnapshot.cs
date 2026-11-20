@@ -1205,6 +1205,67 @@ namespace QuettaRide.Migrations
                     b.ToTable("Rating", (string)null);
                 });
 
+            modelBuilder.Entity("QuettaRide.RideChannels", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Bank")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Easypaisa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("JazzCash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WhatsApp")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RideChannels");
+                });
+
+            modelBuilder.Entity("QuettaRide.RideMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Operation")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Sender")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TripId", "Created");
+
+                    b.HasIndex("TripId", "Sender", "Operation")
+                        .IsUnique();
+
+                    b.ToTable("RideMessage");
+                });
+
             modelBuilder.Entity("QuettaRide.Rider", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1657,6 +1718,32 @@ namespace QuettaRide.Migrations
                     b.ToTable("Trip", (string)null);
                 });
 
+            modelBuilder.Entity("QuettaRide.TripArrangement", b =>
+                {
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("FirstOffer")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PassengerName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PassengerPhone")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PaymentChoice")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TripId");
+
+                    b.ToTable("TripArrangement");
+                });
+
             modelBuilder.Entity("QuettaRide.TripEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2050,6 +2137,15 @@ namespace QuettaRide.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("QuettaRide.RideMessage", b =>
+                {
+                    b.HasOne("QuettaRide.Trip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("QuettaRide.Rider", b =>
                 {
                     b.HasOne("QuettaRide.Account", null)
@@ -2190,6 +2286,15 @@ namespace QuettaRide.Migrations
                         .WithMany()
                         .HasForeignKey("RiderId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("QuettaRide.TripArrangement", b =>
+                {
+                    b.HasOne("QuettaRide.Trip", null)
+                        .WithOne()
+                        .HasForeignKey("QuettaRide.TripArrangement", "TripId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("QuettaRide.TripEvent", b =>

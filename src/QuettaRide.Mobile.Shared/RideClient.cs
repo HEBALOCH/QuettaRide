@@ -90,7 +90,7 @@ public sealed class RideClient
         }
         using(response){
             var raw=await response.Content.ReadAsStringAsync();
-            if(!response.IsSuccessStatusCode){string? error=null;try{error=JsonNode.Parse(raw)?["error"]?.ToString();}catch(JsonException){}throw new Exception(error??"Request failed ("+(int)response.StatusCode+").");}
+            if(!response.IsSuccessStatusCode){string? error=null;try{error=JsonNode.Parse(raw)?["error"]?.ToString();}catch(JsonException){}throw new HttpRequestException(error??"Request failed ("+(int)response.StatusCode+").",null,response.StatusCode);}
             return string.IsNullOrEmpty(raw)?new JsonObject():JsonNode.Parse(raw)??new JsonObject();
         }
     }

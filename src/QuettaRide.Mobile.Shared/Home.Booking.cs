@@ -8,42 +8,21 @@ public partial class Home
 
     void CustomerHome()
     {
-        if (pickup == null && destination == null) WelcomeScene();
-        var services = BookingServices();
-        if (services.Length == 0)
-        {
-            Body.Add(Caption(L("Ride bookings are currently unavailable.", "اس وقت سواری کی بکنگ دستیاب نہیں ہے۔")));
-            MoreBookingServices();
-            return;
-        }
-        if (!services.Contains(service)) service = services[0];
-        JourneyStops();
-        PlaceShortcuts();
-        var map = BookingMap.Create(DevelopmentMap, api.Address, pickup, destination,devicePoint:KnownDevicePoint());
-        map.HeightRequest = pickup == null && destination == null ? 144 : 192;
-        SemanticProperties.SetDescription(map, L("Pickup and destination overview", "پک اپ اور منزل کا نقشہ"));
-        Body.Add(Panel(map, 0));
-        BookingOptions();
-        if(service=="Rental"&&destination==null)
-            Body.Add(Caption(L("Leave the destination empty to return to your pickup.","واپسی کے لیے منزل خالی چھوڑیں۔")));
-        else if(service=="Rental")
-            Button(L("Return to pickup instead","واپسی روانگی کے مقام پر"),async ()=>{destination=null;await Dashboard();},true);
-        if(service=="Parcel")ParcelFields();
-        var landmark = Field(L("Pickup landmark or note", "روانگی کی نشانی یا ہدایت"), note);
-        landmark.Placeholder = L("Optional", "اختیاری");
-        landmark.TextChanged += (_, e) => note = e.NewTextValue ?? "";
-        var quote = Button(L("Get fare", "کرایہ معلوم کریں"), async () =>
-        {
-            if(service=="Parcel")_ = ParcelBooking();
-            estimate = await api.Call("customer/quotes", new { pickup, destination, vehicleType=vehicle, serviceType=service, rentalHours=service=="Rental"?rentalHours:0 });
-            await LoadAvailability();
-            companies = FeatureOn("Company") ? await api.Call("customer/companies") : new JsonArray(); billingCompanyId = null;
-            bookingKey = Guid.NewGuid().ToString();
-            ShowQuote();
-        });
-        quote.IsEnabled = pickup != null && (destination != null||service=="Rental");
-        if (!quote.IsEnabled) quote.Opacity = .58;
-        MoreBookingServices();
+        FrontBooking();
+    }
+
+    async Task RequestOffer()
+    {
+        if(pickup==null || destination==null)throw new InvalidOperationException(L("Select a pickup and destination first.","پہلے پک اپ اور منزل منتخب کریں۔"));
+        if(service=="Parcel")_ = ParcelBooking();
+        if(otherPassenger && service=="Ride" && (passengerName.Trim().Length==0 || passengerPhone.Trim().Length==0))
+            throw new InvalidOperationException(L("Enter the passenger’s name and mobile number.","مسافر کا نام اور موبائل نمبر درج کریں۔"));
+        estimate=await api.Call("customer/quotes",new{pickup,destination,vehicleType=vehicle,serviceType=service});
+        offeredFarePaisa=null;
+        await LoadAvailability();
+        companies=FeatureOn("Company")?await api.Call("customer/companies"):new JsonArray();billingCompanyId=null;
+        bookingKey=Guid.NewGuid().ToString();
+        ShowQuote();
     }
 
     void ShowQuote()
@@ -52,20 +31,27 @@ public partial class Home
             throw new InvalidOperationException(L("Get a fare estimate first.", "پہلے کرایہ معلوم کریں۔"));
         bool chooseRider = estimate.Str("serviceType") == "Ride" && FeatureOn("RiderChoice");
         Start("quote", chooseRider ? L("Review your fare", "اپنا کرایہ دیکھیں") : L("Confirm booking", "بکنگ کی تصدیق"));
-        Route(estimate);
+        bool adjustable = estimate.Num("offerStepPaisa") > 0 && estimate["fareDetails"] != null;
+        Route(estimate, adjustable);
         ShowTripMap(estimate);
-        FareDetails(estimate);
-        if (!string.IsNullOrWhiteSpace(note)) Card(Stat(L("Pickup note", "روانگی کی ہدایت"), note));
+        FareDetails(estimate, reviewingOffer: adjustable);
+        var pickupNote=Field(L("Pickup note (optional)","پک اپ کی ہدایت (اختیاری)"),note);
+        pickupNote.MaxLength=200;pickupNote.TextChanged+=(_,e)=>note=e.NewTextValue??"";
         ShowAvailability();
-        Notice(L("Fixed fare. Free cancellation before the trip starts.", "کرایہ مقرر ہے۔ سفر شروع ہونے سے پہلے منسوخی مفت ہے۔"));
-        BillingChoice(estimate);
+        Notice(adjustable
+            ? L("You can change your offer while searching. The fare is fixed when a rider is assigned.", "رائیڈر مقرر ہونے تک آپ اپنی پیشکش بدل سکتے ہیں۔")
+            : L("Fixed fare. Free cancellation before the trip starts.", "کرایہ مقرر ہے۔ سفر شروع ہونے سے پہلے منسوخی مفت ہے۔"));
+        if(chosenPayment=="Cash")BillingChoice(estimate);
+        else Card(Stat(L("Payment","ادائیگی"),PaymentLabel(chosenPayment)));
+        if(otherPassenger && service=="Ride")Card(Stat(L("Passenger","مسافر"), passengerName));
         if (estimate.Str("provider").Length > 0) Text(estimate.Str("provider"), 13);
         if (chooseRider) Text(L("Find riders at this fare, then choose the profile you want to book.",
             "اس کرائے پر دستیاب رائیڈرز تلاش کریں، پھر اپنی پسند کا رائیڈر منتخب کریں۔"), 15);
         Button(chooseRider ? L("Find riders", "رائیڈرز تلاش کریں") : L("Confirm booking", "بکنگ کی تصدیق کریں"), async () =>
         {
-            await api.Call(chooseRider ? "customer/ride-searches" : "customer/book", new { quoteId = estimate.Str("id"), operation = bookingKey, note, parcel=service=="Parcel"?ParcelBooking():null, companyId=billingCompanyId });
+            await api.Call(chooseRider ? "customer/ride-searches" : "customer/book", new { quoteId = estimate.Str("id"), operation = bookingKey, note, offeredFarePaisa, passenger=otherPassenger && service=="Ride"?new{name=passengerName.Trim(),phone=passengerPhone.Trim()}:null,paymentChoice=billingCompanyId==null?chosenPayment:"Cash", parcel=service=="Parcel"?ParcelBooking():null, companyId=billingCompanyId });
             RideAudio.Play(RideCue.Confirm);
+            ClearPassenger();
             ClearParcel();
             await Dashboard();
         });

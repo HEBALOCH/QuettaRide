@@ -75,8 +75,7 @@ public partial class Home
         }
         var quote = ride["quote"]!;
         var close = OfferUntil(search);
-        Card(Stat(L("Fixed fare", "طے شدہ کرایہ"), search.Money("fare")),
-             Caption(quote.Str("pickup") + (ur ? " ← " : " → ") + quote.Str("destination")));
+        Body.Add(Caption(quote.Str("pickup")+" → "+quote.Str("destination")));
         var replies = search["offers"]!.AsArray().OfType<JsonNode>().Where(OfferIsCurrent).ToArray();
         if (replies.Length == 0)
         {

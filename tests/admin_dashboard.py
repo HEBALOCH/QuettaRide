@@ -163,6 +163,15 @@ def main():
         history=owner.page("/admin/activity?q=Coverage")
         assert "Changed administrator access" in history and "Updated service switch" not in history
         assert "No activity found" in owner.page("/admin/activity?q=unmatched-record")
+        action="/admin/operations"
+        fields=Forms(owner.page(action)).fields(action)
+        contact=dict(fields,phone="+12025550109",hours="Test hours",whatsapp="+12025550108",
+                     jazzcash="JazzCash test instructions",easypaisa="Easypaisa test instructions",bank="Bank test instructions")
+        owner.page(action,dict(contact,whatsapp="invalid"),400)
+        owner.page(action,contact,302)
+        public=j.api("info")[1]
+        assert public["supportPhone"]==contact["phone"] and public["supportWhatsApp"]==contact["whatsapp"]
+        assert public["paymentChannels"]=={"jazzCash":contact["jazzcash"],"easypaisa":contact["easypaisa"],"bank":contact["bank"]}
         check_switch_catalogue(owner)
     print("PASS: permission summaries, revocation, 21 switches, vehicle prices, quote preservation and audit history.")
 

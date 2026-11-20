@@ -38,7 +38,7 @@ public sealed class DispatchWorker(IServiceScopeFactory scopes,IHubContext<RideH
                 var notices=await db.Set<Notice>().Where(x=>!x.Delivered&&x.Due<=DateTime.UtcNow).OrderBy(x=>x.Due).Take(50).ToListAsync(stop);
                 var pushEnabled=notices.Count>0&&(await db.Set<OperationsPreferences>().FindAsync([1],stop))?.PushEnabled!=false;
                 foreach(var n in notices){
-                    try{await hub.Clients.User(n.AccountId.ToString()).SendAsync("refresh",new{eventId=n.Id,kind=n.Kind},stop);
+                    try{await hub.Clients.User(n.AccountId.ToString()).SendAsync("refresh",new{eventId=n.Id,kind=n.Kind,tripId=n.TripId},stop);
                         if(pushEnabled&&n.Kind!="Location")foreach(var device in await db.Set<Device>().Where(x=>x.AccountId==n.AccountId).ToListAsync(stop))await push.Send(device.Token,n,stop);
                         n.Delivered=true;
                     }catch(HttpRequestException){n.Attempts++;n.Due=DateTime.UtcNow.AddSeconds(Math.Min(900,Math.Pow(2,Math.Min(n.Attempts,10))));}
@@ -71,7 +71,7 @@ public sealed class Push(IHttpClientFactory http,IConfiguration cfg)
         }
         using var msg=new HttpRequestMessage(HttpMethod.Post,"https://fcm.googleapis.com/v1/projects/"+svc.GetProperty("project_id").GetString()+"/messages:send");
         msg.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
-        msg.Content=JsonContent.Create(new{message=new{token=device,notification=new{title="Quetta Ride",body="Open the app for a ride update."},data=new{eventId=notice.Id.ToString(),kind=notice.Kind}}});
+        msg.Content=JsonContent.Create(new{message=new{token=device,notification=new{title="Quetta Ride",body=notice.Kind switch {"Offer"=>"New ride request. Open to see the pickup and destination.","FareChanged"=>"The customer changed the fare offer.","Assigned"=>"Your ride has been matched.","OfferDeclined" or "ProposalWithdrawn"=>"A rider declined the offer.","ProposalReceived"=>"A rider accepted your offer.","RideMessage"=>"New message in your ride chat.",_=>"Open the app for a ride update."}},data=new{eventId=notice.Id.ToString(),kind=notice.Kind}}});
         using var response=await client.SendAsync(msg,ct);response.EnsureSuccessStatusCode();
     }
 }

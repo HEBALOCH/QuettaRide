@@ -235,6 +235,7 @@ public sealed class RideDb(DbContextOptions<RideDb> options) : IdentityDbContext
     protected override void OnModelCreating(ModelBuilder m)
     {
         base.OnModelCreating(m);
+        Rides.ConfigureBooking(m);
         StaffAccess.Configure(m);
         m.Entity<MapZone>().HasIndex(z=>z.Enabled);
         m.Entity<PublishedVehicleRate>().HasKey(r => r.VehicleType);

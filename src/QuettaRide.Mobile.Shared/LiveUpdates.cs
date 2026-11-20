@@ -7,9 +7,9 @@ namespace QuettaRide.Mobile;
 // The hub only sends invalidations. The REST endpoints always supply the authorized state.
 internal sealed class LiveUpdates
 {
-    private readonly Action refresh;
+    private readonly Action<string,string,string> refresh;
     private CancellationTokenSource? lifetime;
-    public LiveUpdates(Action refresh) => this.refresh = refresh;
+    public LiveUpdates(Action<string,string,string> refresh) => this.refresh = refresh;
 
     public void Start()
     {
@@ -65,7 +65,14 @@ internal sealed class LiveUpdates
                                 (root.TryGetProperty("target", out var target) && target.GetString() == "refresh"))
                             {
                                 delay = 1;
-                                MainThread.BeginInvokeOnMainThread(refresh);
+                                string id="",kind="",trip="";
+                                if(root.TryGetProperty("arguments",out var args) && args.GetArrayLength()>0){
+                                    var n=args[0];
+                                    if(n.TryGetProperty("eventId",out var e))id=e.GetString()??"";
+                                    if(n.TryGetProperty("kind",out var k))kind=k.GetString()??"";
+                                    if(n.TryGetProperty("tripId",out var t))trip=t.GetString()??"";
+                                }
+                                MainThread.BeginInvokeOnMainThread(()=>refresh(id,kind,trip));
                             }
                         }
                     }

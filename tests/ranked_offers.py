@@ -28,12 +28,25 @@ def check(admin, restart):
         gps(i)
         j.api("partner/online",{"online":True},riders[i])
 
-    def begin(customer, pickup=near, vehicle="Bike", choose=True):
+    def begin(customer, pickup=near, vehicle="Bike", choose=True, adjustment=0):
         quote = j.api("customer/quotes",{"pickup":pickup,"destination":dest,"vehicleType":vehicle,"serviceType":"Ride"},customer)[1]
         body = {"quoteId":quote["id"],"operation":str(uuid.uuid4()),"note":"Customer selection QA"}
         route = "customer/ride-searches" if choose else "customer/book"
+        if adjustment:
+            assert quote["offerStepPaisa"] == 500
+            for invalid in (quote["fare"]+1, quote["fareDetails"]["minimumOfferPaisa"]-500, quote["maximumOfferPaisa"]+500):
+                j.api(route,dict(body,offeredFarePaisa=invalid),customer,ok=(400,))
+            body["offeredFarePaisa"] = quote["fare"] + adjustment
         booked = j.api(route,body,customer)[1]
         assert booked["state"]=="Searching" and j.api(route,body,customer)[1]["id"]==booked["id"]
+        if adjustment:
+            j.api(route,dict(body,offeredFarePaisa=quote["fare"]),customer,ok=(409,))
+            j.api(route,{k:v for k,v in body.items() if k!="offeredFarePaisa"},customer,ok=(409,))
+            agreed = j.api("trips/"+booked["id"],token=customer)[1]["quote"]
+            assert agreed["fare"] == quote["fare"]+adjustment
+            assert agreed["commission"] == (agreed["fare"]*1200+5000)//10000
+            assert agreed["fareDetails"]["customerAdjustmentPaisa"] == adjustment
+            quote = agreed
         return booked["id"],quote
 
     def invites(i):
@@ -64,7 +77,7 @@ def check(admin, restart):
         j.api(path,{"action":"start","pin":pin},rider)
         j.api(path,{"action":"complete"},rider)
         receipt={"action":"cash","amount":q["fare"],"operation":str(uuid.uuid4())}
-        if j.api(path,token=customer)[1]["customerChooses"]:
+        if j.api(path,token=customer)[1]["customerChooses"] or q["fareDetails"]["customerAdjustmentPaisa"]:
             for wrong in (q["fare"]-100,q["fare"]+100):
                 j.api(path,dict(receipt,amount=wrong),rider,ok=(400,))
         j.api(path,receipt,rider)
@@ -78,20 +91,21 @@ def check(admin, restart):
     # The experienced rider earns actual trip and rating history through the normal APIs.
     online(0)
     for stars in (4,5,None):
-        trip,q=begin(buyer,choose=False)
+        trip,q=begin(buyer,choose=False,adjustment=-500 if stars==4 else 0)
         offer=invitation(0,near)
         assert answer(0,offer)[1]["state"]=="Assigned"
         finish(trip,buyer,0,q,stars)
     print("Prepared three completed rides and two customer ratings through the normal endpoints.",flush=True)
     online(0)
     online(1)
-    trip,locked=begin(buyer)
+    trip,locked=begin(buyer,adjustment=1000)
     assert j.api("trips/"+trip,token=buyer)[1]["customerChooses"] is True
     assert listed(trip)["offers"]==[]
     for token,status in [(other,404),(riders[1],403)]:
         j.api("customer/ride-searches/"+trip+"/offers",token=token,ok=(status,))
     a,b = j.parallel([lambda:invitation(0,near),lambda:invitation(1,near)])
     assert a["customerChooses"] and b["customerChooses"]
+    assert a["fare"]==b["fare"]==locked["fare"]
     assert answer(1,b)[1]["state"]=="Searching"
     assert [o["offerId"] for o in listed(trip)["offers"]]==[b["id"]]
     assert answer(0,a)[1]["state"]=="Searching"
@@ -177,6 +191,8 @@ def check(admin, restart):
     assert j.api("active",token=riders[selected])[1]["trip"]["id"]==trip
     assert j.api("active",token=riders[1-selected])[1]["trip"] is None
     cancel(trip,buyer)
+    for viewer in (buyer,riders[selected]):
+        assert all(row["id"]!=trip for row in j.api("history",token=viewer)[1])
 
     # One rider proposes on two customers' trips. Only one customer's selection can commit.
     trip,_=begin(buyer,near)
