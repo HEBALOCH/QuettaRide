@@ -9,10 +9,21 @@ public partial class Home
     View FareControls(JsonNode quote, Label amount)
     {
         long original = (long)quote.Num("fare");
+        long selected = offeredFarePaisa ?? original;
+        amount.Text = $"PKR {selected / 100m:0.##}";
+        return FareStepButtons(quote, () => selected, fare =>
+        {
+            selected = fare;
+            offeredFarePaisa = fare == original ? null : fare;
+            amount.Text = $"PKR {fare / 100m:0.##}";
+        });
+    }
+
+    View FareStepButtons(JsonNode quote, Func<long> currentFare, Action<long> changeFare)
+    {
         long step = (long)quote.Num("offerStepPaisa");
         long minimum = Math.Max(1, (long)quote["fareDetails"].Num("minimumOfferPaisa"));
         long maximum = (long)quote.Num("maximumOfferPaisa");
-        long selected = offeredFarePaisa ?? original;
         var row = new HorizontalStackLayout { Spacing = 12 };
         var minus = StepButton("−", L("Decrease fare", "کرایہ کم کریں"));
         var plus = StepButton("+", L("Increase fare", "کرایہ بڑھائیں"));
@@ -31,19 +42,21 @@ public partial class Home
             return button;
         }
 
-        void Change(long change)
+        bool Allowed(long fare) => step > 0 && fare >= minimum && fare <= maximum;
+
+        void Change(long delta)
         {
-            if (busy || selected + change < minimum || selected + change > maximum) return;
-            selected += change;
-            offeredFarePaisa = selected == original ? null : selected;
+            long next = currentFare() + delta;
+            if (busy || !Allowed(next)) return;
+            changeFare(next);
             Refresh();
         }
 
         void Refresh()
         {
-            amount.Text = $"PKR {selected / 100m:0.##}";
-            minus.IsEnabled = selected - step >= minimum && selected - step <= maximum;
-            plus.IsEnabled = selected + step <= maximum;
+            long current = currentFare();
+            minus.IsEnabled = Allowed(current - step);
+            plus.IsEnabled = Allowed(current + step);
             minus.Opacity = minus.IsEnabled ? 1 : .45;
             plus.Opacity = plus.IsEnabled ? 1 : .45;
         }

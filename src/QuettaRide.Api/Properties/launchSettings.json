@@ -7,6 +7,18 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "Development__Simulation": "true"
       }
+    },
+    "LocalVpsAdmin": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "admin/login",
+      "applicationUrl": "https://localhost:7291",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Development__Simulation": "false",
+        "Development__VpsAdmin": "true",
+        "ConnectionStrings__QRDB": "Host=127.0.0.1;Port=55432;Database=QRDB;Username=qr_app;Timeout=6"
+      }
     }
   }
 }

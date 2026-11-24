@@ -12,7 +12,14 @@ public static class Setup
     {
         if(await db.Database.EnsureCreatedAsync())return;
         await using var transaction=await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "CustomerCredential" (
+                "AccountId" TEXT PRIMARY KEY NOT NULL REFERENCES "Account"("Id") ON DELETE CASCADE,
+                "PasswordHash" TEXT NOT NULL, "Cnic" TEXT, "Email" TEXT,
+                "ResetCode" TEXT, "ResetUntil" TEXT, "ResetAttempts" INTEGER NOT NULL);
+            """);
         await db.Database.ExecuteSqlRawAsync(Rides.BookingSqlite);
+        await db.Database.ExecuteSqlRawAsync(ManualPayments.Schema.Replace("bytea", "blob").Replace("timestamp with time zone", "text"));
         if(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM pragma_table_info('Quote') WHERE name='FareBasisJson'").SingleAsync()==0)
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Quote\" ADD COLUMN \"FareBasisJson\" TEXT;");
         if(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM pragma_table_info('Trip') WHERE name='CustomerChooses'").SingleAsync()==0)

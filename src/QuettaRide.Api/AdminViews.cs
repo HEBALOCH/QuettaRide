@@ -91,6 +91,10 @@ public static partial class AdminEndpoints
                           orderby a.Name,r.AccountId select new{r,a.Name}).Skip(index*30).Take(31).ToListAsync();
         var token=Token(ctx,af);
         var body=new StringBuilder(Panel("Find a rider",Search("Name or plate",query,"Rider name or registration")));
+        body.Append(Panel("Add a rider",Form("/admin/riders/add",token,
+            Input("name","Rider name",attributes:"required maxlength=80")+Input("phone","Mobile number","tel",attributes:"required placeholder='03XX XXXXXXX'")+
+            Select("vehicle","Vehicle",["Bike","Rickshaw","Car"])+Input("plate","Vehicle registration",attributes:"required maxlength=24"),"Add rider")+
+            "<p class=muted>The rider can sign in by SMS and submit documents for approval.</p>"));
         var riderIds = riders.Take(30).Select(row => row.r.AccountId).ToArray();
         var training = (await db.Set<TrainingCompletion>().Where(row => riderIds.Contains(row.RiderId))
             .OrderByDescending(row => row.Version).ToListAsync()).ToLookup(row => row.RiderId);
@@ -109,18 +113,29 @@ public static partial class AdminEndpoints
         return ConsolePage(ctx,"Rider review","Review rider documents, registration and eligibility.",body+Pager(index,riders.Count>30,query));
     }
 
-    static async Task<IResult> SupportPage(HttpContext ctx,IAntiforgery af,RideDb db)
+    static async Task<IResult> SupportPage(HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page)
     {
         if(!StaffAccess.Has(ctx.User,"support")) return Results.Forbid();
-        var cases=await db.Set<Ticket>().OrderByDescending(x=>x.Created).Take(80).ToListAsync();
+        const int pageSize=30;
+        int index=Math.Clamp(page??0,0,int.MaxValue/pageSize);
+        string search=q?.Trim()??"";
+        var query=db.Set<Ticket>().AsNoTracking();
+        if(Guid.TryParse(search,out var id))
+            query=query.Where(t=>t.Id==id || t.TripId==id);
+        else if(search.Length>0)
+            query=query.Where(t=>t.Message.Contains(search) || t.AssignedTo.Contains(search) || t.Status==search);
+        var cases=await query.OrderByDescending(t=>t.Status=="Open").ThenByDescending(t=>t.Created)
+            .ThenBy(t=>t.Id).Skip(index*pageSize).Take(pageSize+1).ToListAsync();
+        bool hasMore=cases.Count>pageSize;
+        if(hasMore) cases.RemoveAt(pageSize);
         var ids=cases.Select(x=>x.Id).ToList();
         var notes=(await db.Set<TicketNote>().Where(n=>ids.Contains(n.TicketId)).OrderBy(n=>n.Created).ToListAsync()).ToLookup(n=>n.TicketId);
         var incidents=await db.Set<IncidentDetail>().Where(i=>ids.Contains(i.TicketId)).ToDictionaryAsync(i=>i.TicketId);
         var token=Token(ctx,af);
-        var body=new StringBuilder();
+        var body=new StringBuilder(Search("Find a case",search,"Case ID, booking ID, message, staff or status"));
         foreach(var ticket in cases)
         {
-            body.Append($"<article class=panel><div class=record-heading><h2>Case {ticket.Id.ToString("N")[..8]}</h2>{Badge(ticket.Status)}</div>"+
+            body.Append($"<article class=panel><div class=record-heading><h2>Case {ticket.Id.ToString("N")[..8]}</h2>{Badge(ticket.Status)}</div><p class=meta>Case ID {ticket.Id}</p>"+
                 $"<p class=case-message>{E(ticket.Message)}</p><p class=meta>{Time(ticket.Created)}{(StaffAccess.Has(ctx.User,"bookings")?$" · <a href='/admin/trip/{ticket.TripId}'>Trip timeline</a>":"")}</p>");
             if(incidents.TryGetValue(ticket.Id,out var incident))body.Append(IncidentReview(incident,token));
             if(notes.Contains(ticket.Id))
@@ -132,8 +147,9 @@ public static partial class AdminEndpoints
             body.Append(Form("/admin/support",token,Hidden("id",ticket.Id)+"<label>Reply or resolution<textarea name=note rows=2 required maxlength=1200></textarea></label>"+
                 Select("status","Case status",["Open","Resolved"],ticket.Status),"Save case")+"</article>");
         }
-        if(cases.Count==0) body.Append(Empty("No support cases","Customer and rider cases appear here when submitted."));
-        return ConsolePage(ctx,"Support cases","Review the latest 80 cases, record a reply or resolve an issue.",body.ToString());
+        if(cases.Count==0) body.Append(search.Length==0?Empty("No support cases","Customer and rider cases appear here when submitted."):Empty("No matching cases","Try the full case ID or booking ID."));
+        body.Append(Pager(index,hasMore,search));
+        return ConsolePage(ctx,"Support cases","Open cases appear first. Search the full case history, record a reply or resolve an issue.",body.ToString());
     }
 
     static async Task<IResult> FinancePage(HttpContext ctx,IAntiforgery af,RideDb db)
@@ -146,8 +162,8 @@ public static partial class AdminEndpoints
         var body=new StringBuilder();
         foreach(var row in rows)
         {
-            var paid=await db.Set<Settlement>().Where(s=>s.RiderId==row.Id).SumAsync(s=>(long?)s.Amount)??0;
-            body.Append(Panel(row.Name,"<dl class=facts>"+Fact("Collected",Rules.Pkr(row.Held))+Fact("Difference",Rules.Pkr(row.Diff))+Fact("Commission due",Rules.Pkr(row.Fee-paid))+"</dl>"+
+            var due=await ManualPayments.Due(db,row.Id);
+            body.Append(Panel(row.Name,"<dl class=facts>"+Fact("Collected",Rules.Pkr(row.Held))+Fact("Difference",Rules.Pkr(row.Diff))+Fact("Commission due",Rules.Pkr(due))+"</dl>"+
                 Form("/admin/settle",token,Hidden("rider",row.Id)+Hidden("operation",Guid.NewGuid())+Input("amount","Settled amount (paisa)","number")+Input("reason","Reference or correction reason",attributes:"maxlength=160"),"Record settlement")));
         }
         if(rows.Count==0) body.Append(Empty("No fare collections yet","Completed fare collections will appear here by rider."));

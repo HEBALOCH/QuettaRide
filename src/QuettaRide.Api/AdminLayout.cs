@@ -61,6 +61,8 @@ public static partial class AdminEndpoints
         }
         Section("Operations","bookings","riders","merchants","orders","commutes","support");
         Section("Finance","finance","wallet","companies","bonuses","instalments");
+        if (StaffAccess.Has(ctx.User,"finance"))
+            Link("/admin/commission","Rider commission","finance");
         Section("Configuration","settings","zones","features");
         if(ctx.User.IsInRole(StaffAccess.Owner))
         {

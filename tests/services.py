@@ -98,6 +98,7 @@ def verify(host_dll, folder):
             rental = j.api("customer/quotes",dict(pickup=pickup, serviceType="Rental", vehicleType="Car", rentalHours=2),buyer)[1]
             assert rental["fare"] == 124000 and rental["destination"] == pickup["name"]
             order = dict(quoteId=rental["id"],operation=str(uuid.uuid4()),note="Meet at station")
+            j.api("customer/book",dict(order,offeredFarePaisa=rental["fare"]+500),buyer,ok=(400,))
             trip = j.api("customer/book",order,buyer)[1]["id"]
             assert j.api("customer/book",order,buyer)[1]["id"] == trip
             offer = j.poll(lambda:j.api("partner/offers",token=car)[1],seconds=35)[0]

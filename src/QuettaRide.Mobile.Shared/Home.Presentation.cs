@@ -52,10 +52,10 @@ public partial class Home
         heading.Margin = new Thickness(0, 0, 0, 3);
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
         if(!(view=="home" && !Partner && trip==null))Body.Add(heading);
-        MenuButton.IsVisible=api.LoggedIn;
+        MenuButton.IsVisible=api.LoggedIn && view is not ("accountdetails" or "loading");
         Drawer.IsVisible=false;
         Feedback("");
-        Tabs.IsVisible = api.LoggedIn && view is not ("login" or "code");
+        Tabs.IsVisible = MenuButton.IsVisible && view is not ("login" or "code");
         bool inHistory = view == "history" || view == "detail" && detailFromHistory;
         StyleTab(RideTab, !inHistory && view != "profile");
         StyleTab(HistoryTab, inHistory);

@@ -30,7 +30,7 @@ public record PhoneRequest(string Phone,string Role);
 public record CodeRequest(Guid Challenge,string Code);
 public record RefreshRequest(string Token);
 public record SignInResult(string AccessToken,string RefreshToken,DateTime AccessUntil,Guid AccountId);
-public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactory http, IDataProtectionProvider protection)
+public sealed partial class Accounts(RideDb db, IConfiguration config, IHttpClientFactory http, IDataProtectionProvider protection)
 {
     public const string CustomerPhone="+923000000001", PartnerPhone="+923000000002", OtherPartner="+923000000003", OtherCustomer="+923000000004";
     public static bool Synthetic(string phone)=>phone is CustomerPhone or OtherCustomer or PartnerPhone or OtherPartner;
@@ -57,8 +57,7 @@ public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactor
             if (req.Role == "Partner") db.Add(new Rider { AccountId = device.Id, Approved = true, Review = "Testing", Plate = "TEST-" + device.Number[^4..] });
         }
         if (!account.Enabled) throw new RuleError("Account disabled.", 403);
-        await db.Set<Session>().Where(x => x.AccountId == device.Id && !x.Revoked).ExecuteUpdateAsync(p => p.SetProperty(x => x.Revoked, true));
-        return Results.Ok(Issue(device.Id));
+        return await ReplaceSession(device.Id);
     }
 
     public async Task<IResult> Request(PhoneRequest req)
@@ -107,13 +106,22 @@ public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactor
         var a=await db.Set<Account>().SingleOrDefaultAsync(x=>x.Phone==c.Phone && x.Role==c.Role);
         if(a==null)
         {
+            if(c.Role=="Customer" && !config.GetValue<bool>("Development:Simulation"))
+                throw new RuleError("Use Sign up in the customer app to create an account.",400);
             await ServiceControls.Require(db,c.Role=="Partner"?"PartnerSignup":"CustomerSignup");
             a=new Account{Phone=c.Phone,Role=c.Role,Name=c.Role};db.Add(a);
             if(a.Role=="Partner") db.Add(new Rider{AccountId=a.Id});
         }
         if(!a.Enabled) throw new RuleError("Account disabled.",403);
-        await db.Set<Session>().Where(x=>x.AccountId==a.Id && !x.Revoked).ExecuteUpdateAsync(p=>p.SetProperty(x=>x.Revoked,true));
-        return Results.Ok(Issue(a.Id));
+        if(await db.Set<CustomerCredential>().AnyAsync(x=>x.AccountId==a.Id))
+            throw new RuleError("Sign in with your password or use Forgot password.",400);
+        return await ReplaceSession(a.Id);
+    }
+    async Task<IResult> ReplaceSession(Guid id)
+    {
+        await db.Set<Session>().Where(x => x.AccountId == id && !x.Revoked)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.Revoked, true));
+        return Results.Ok(Issue(id));
     }
     public async Task<IResult> Close(Guid id,CodeRequest input,Rides rides){
         var account=(await db.Set<Account>().FindAsync(id))!;
@@ -129,6 +137,7 @@ public sealed class Accounts(RideDb db, IConfiguration config, IHttpClientFactor
         await db.Set<Challenge>().Where(c=>c.Phone==account.Phone&&c.Role==account.Role&&c.Id!=challenge.Id).ExecuteDeleteAsync();
         challenge.Phone="closed-"+id.ToString("N");
         account.Enabled=false;account.Name="Closed account";account.Phone=challenge.Phone;
+        await db.Set<CustomerCredential>().Where(x=>x.AccountId==id).ExecuteDeleteAsync();
         await db.Set<DeliveryBatch>().Where(b=>b.CustomerId==id).ExecuteDeleteAsync();
         await db.Set<Parcel>().Where(p=>db.Set<Trip>().Any(t=>t.Id==p.TripId&&t.CustomerId==id))
             .ExecuteUpdateAsync(p=>p.SetProperty(x=>x.RecipientName,"").SetProperty(x=>x.RecipientPhone,"")

@@ -22,6 +22,12 @@ public partial class Home
     void RiderHome()
     {
         bool online = profile?["online"]?.GetValue<bool>() == true;
+        if (profile?["commissionBlocked"]?.GetValue<bool>()==true)
+            Link(L("Clear commission dues","کمیشن کے واجبات ادا کریں"),
+                L("New ride requests are paused","نئی رائیڈز عارضی طور پر بند ہیں"),CommissionAccount,"service_wallet");
+        else if (info["manualRidePayments"]?.GetValue<bool>()==true)
+            Link(L("Rider commission","رائیڈر کمیشن"),
+                L("Credits, dues and receiving numbers","کریڈٹ، واجبات اور وصولی نمبر"),CommissionAccount,"service_wallet");
         bool approved = profile?["approved"]?.GetValue<bool>() ?? profile.Str("review").StartsWith("Approved",StringComparison.OrdinalIgnoreCase);
         PartnerAvailability(online, Stat(L("Availability", "دستیابی"), online ? L("Online", "آن لائن") : L("Offline", "آف لائن")),
              Caption(string.Join(" · ", new[] { ReviewLabel(profile.Str("review")), profile.Str("plate") }
@@ -112,6 +118,7 @@ public partial class Home
     {
         var figures = await api.Call("partner/earnings");
         Start("earnings", L("Earnings", "آمدنی"));
+        Link(L("Rider commission","رائیڈر کمیشن"),"",CommissionAccount);
         Card(Stat(L("Today’s net", "آج کی خالص آمدنی"), figures.Money("todayNet")),
              Stat(L("Total net", "کل خالص آمدنی"), figures.Money("net")));
         Section(L("Cash & commission", "نقد رقم اور کمیشن"));
@@ -164,7 +171,8 @@ public partial class Home
             return;
         }
         TripProgress(id, state);
-        if(!Partner && state=="Searching" && quote.Num("offerStepPaisa")>0)PendingFare(ride);
+        if (!Partner && state == "Searching" && quote.Num("offerStepPaisa") > 0 && quote["fareDetails"] != null)
+            PendingFare(ride);
         if(ride.Str("passengerName").Length>0)Card(Stat(L("Passenger","مسافر"),ride.Str("passengerName")));
         if (ChoosingRider(ride) && screen == "home" && riderResponses != null)
             ShowRiderResponses(ride, riderResponses);
@@ -237,13 +245,16 @@ public partial class Home
             }
             if (state == "InProgress" && ride["parcel"] is JsonNode delivery)
                 DeliveryControls(id, delivery);
-            else if (state == "InProgress")
+            else if (state == "InProgress" && ride["manualPayment"] == null)
                 Button(L("Complete trip", "سفر مکمل کریں"), () => UpdateTrip(id, "complete"));
             bool drop = state == "InProgress";
             Link(L("Open navigation", "راستہ دیکھیں"), drop ? quote.Str("destination") : quote.Str("pickup"),
                  () => Microsoft.Maui.ApplicationModel.Map.OpenAsync(quote.Num(drop ? "dropLat" : "pickLat"),
                      quote.Num(drop ? "dropLng" : "pickLng"), new MapLaunchOptions { NavigationMode = NavigationMode.Driving }));
         }
+
+        if (state=="InProgress" && ride["manualPayment"] is JsonNode manualPayment)
+            DirectRidePayment(ride,manualPayment);
 
         if (ride.Str("partner").Length > 0 && !Partner)
         {
@@ -292,14 +303,15 @@ public partial class Home
     {
         await api.Call("trips/" + id, new { action, pin, amount, reason, operation = id + "-cash" });
         RideAudio.Play(action == "cancel" ? RideCue.Cancel : RideCue.Confirm);
-        if (action is "complete" or "cash") await Details(id);
+        if (action is "complete" or "cash" or "confirm-payment") await Details(id);
         else await Dashboard();
     }
 
     void Receipt(JsonNode ride)
     {
         var id = ride.Str("id");
-        if (ride["customerChooses"]?.GetValue<bool>() == true) FareDetails(ride["quote"]);
+        bool agreedCustomerFare = CustomerSelects(ride) || (ride["quote"]?["fareDetails"]).Num("customerAdjustmentPaisa") != 0;
+        if (agreedCustomerFare) FareDetails(ride["quote"]);
         if (ride["parcel"] != null)
             Notice(L("Record only the delivery fare below. Goods cash is recorded at handover.",
                 "یہاں صرف ڈیلیوری کا کرایہ درج کریں۔ سامان کی رقم حوالگی پر درج ہوتی ہے۔"));
@@ -308,11 +320,14 @@ public partial class Home
             CompanyReceipt(ride["payment"]);
         else if (ride["walletPaid"]?.GetValue<bool>() == true)
             Card(Stat(L("Paid by wallet", "والیٹ سے ادا شدہ"),ride["quote"].Money("fare")));
+        else if (ride["manualPayment"] is JsonNode manual && ride["cash"] is JsonNode direct)
+            Card(Stat(L("Payment confirmed","ادائیگی کی تصدیق ہو گئی"),direct.Money("collected")),
+                Caption(PaymentLabel(manual.Str("method"))+" · "+TripDate(direct.Str("created"))));
         else if (ride["cash"] is JsonNode cash)
             Card(Stat(L("Cash collected", "وصول شدہ نقدی"), cash.Money("collected")), Caption(TripDate(cash.Str("created"))));
         else if (Partner && ride.Str("paymentChoice") is {Length:>0} online && online!="Cash")
             Card(Stat(L("Online payment pending","آن لائن ادائیگی باقی ہے"),PaymentLabel(online)),Caption(L("No cash to collect.","نقد رقم وصول نہ کریں۔")));
-        else if (Partner && (CustomerSelects(ride) || (ride["quote"]?["fareDetails"]).Num("customerAdjustmentPaisa") != 0))
+        else if (Partner && agreedCustomerFare)
             Button(L("Confirm cash received", "نقد وصولی کی تصدیق کریں") + " · " + ride["quote"].Money("fare"),
                 () => UpdateTrip(id, "cash", amount: (long)ride["quote"].Num("fare")));
         else if (Partner)
@@ -368,7 +383,7 @@ public partial class Home
         }
         historyPage = page;
         Start("history", L("Trip history", "سفر کی تفصیل"));
-        if (rows.Count == 0) Notice(L("Your trips and cash receipts will appear here.", "آپ کے سفر اور نقد رسیدیں یہاں نظر آئیں گی۔"));
+        if (rows.Count == 0) Notice(L("Your completed trips and cash receipts will appear here.", "آپ کے مکمل شدہ سفر اور نقد رسیدیں یہاں نظر آئیں گی۔"));
         foreach (var ride in rows.OfType<JsonNode>())
         {
             var route = ride.Str("pickup") + (ur ? " ← " : " → ") + ride.Str("destination");

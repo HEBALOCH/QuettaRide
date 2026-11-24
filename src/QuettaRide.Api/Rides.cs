@@ -41,9 +41,15 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         q.FareBasisJson = FareBasis.Capture(policy, rate, baseFare, fare);
         db.Add(q);approach.RememberPreview(q.Id,estimate.EncodedPath);return q;
     }
-    public static object QuoteView(Quote q,string? roadPath=null)=>new{q.Id,roadPath,fareDetails=FareBasis.Read(q),offerStepPaisa=q.ServiceType=="Ride"?FareBasis.OfferStep:0,maximumOfferPaisa=FareBasis.MaximumCash,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
+    public static object QuoteView(Quote q,string? roadPath=null)
+    {
+        var fareDetails=FareBasis.Read(q);
+        var offerStepPaisa=q.ServiceType=="Ride" && fareDetails!=null ? FareBasis.OfferStep : 0;
+        return new{q.Id,roadPath,fareDetails,offerStepPaisa,maximumOfferPaisa=FareBasis.MaximumCash,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
+    }
     public async Task<Trip> Book(Guid customer,Booking req,bool shopCheckout=false,bool batchDispatch=false,bool customerChooses=false)
     {
+        await Accounts.RequireCustomerDetails(db,customer);
         var key=Rules.Required(req.Operation,80);
         var previous=await db.Set<Trip>().SingleOrDefaultAsync(x=>x.CustomerId==customer&&x.BookingKey==key);
         if(previous!=null){
@@ -123,6 +129,9 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var r=await db.Set<Rider>().SingleAsync(x=>x.AccountId==id);
         if(online)
         {
+            var settings = await ManualPayments.Settings(db);
+            if (settings.Mode!="Legacy" && await ManualPayments.Due(db,id)>=settings.Limit)
+                throw new RuleError("Clear your commission dues to take new rides.");
             var p=await db.Set<Position>().SingleOrDefaultAsync(x=>x.RiderId==id);
             if(!r.Approved||!await db.Set<Account>().AnyAsync(x=>x.Id==id&&x.Enabled)||p==null||p.Observed<Now.AddSeconds(-Setting("FreshSeconds",90))||p.Suspect)throw new RuleError("Approval and a fresh GPS fix are required.");
             var reason=MapZones.Blocked(await MapZones.Active(db),"online",p.Lat,p.Lng,r.VehicleType,id);
@@ -167,6 +176,20 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
             query=query.Where(x=>near.Contains(x.RiderId));
         }
         var nearby=(await query.AsNoTracking().ToListAsync()).Where(x=>Inside(area,x.Lat,x.Lng) && Allowed(x)).Select(x=>(Id:x.RiderId,Km:Rules.Km(x.Lat,x.Lng,searchLat,searchLng),x.Lat,x.Lng)).Where(x=>x.Km*1000<=radius).OrderBy(x=>x.Km).ToList();
+        if (!preview && nearby.Count > 0 && q.ServiceType=="Ride")
+        {
+            var settings = await ManualPayments.Settings(db);
+            var terms = await PaymentTerms(q);
+            if (terms != null || settings.Mode!="Legacy")
+            {
+                var eligible = new List<(Guid Id,double Km,double Lat,double Lng)>();
+                foreach (var candidate in nearby)
+                    if (await ManualPayments.Ineligible(db, candidate.Id, q.Commission,
+                        terms?.Mode??"Legacy", terms?.Method??"Cash", settings.Limit) == null)
+                        eligible.Add(candidate);
+                nearby = eligible;
+            }
+        }
         double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         RideMetrics.Nearby.Record(elapsed);
         if(cfg.GetValue<bool>("Diagnostics:MeasureSearch"))log.LogInformation("Nearby rider search {Milliseconds} ms",elapsed);
@@ -247,12 +270,24 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         return await Assign(t,o,id);
     }
     static bool OpenOffer(string state)=>state is "Pending" or "Proposed";
+    Task<TripPaymentTerms?> PaymentTerms(Quote quote) =>
+        (from terms in db.Set<TripPaymentTerms>() join trip in db.Set<Trip>() on terms.TripId equals trip.Id
+         where trip.QuoteId == quote.Id select terms).SingleOrDefaultAsync();
+
     IQueryable<Offer> RoundOffers(Trip trip){
         var query=db.Set<Offer>().Where(o=>o.TripId==trip.Id);
         return trip.SearchRestarted is DateTime since?query.Where(o=>o.Created>=since):query;
     }
     async Task<Trip> Assign(Trip trip,Offer winner,Guid actor)
     {
+        if (await db.Set<TripPaymentTerms>().FindAsync(trip.Id) is { } terms)
+        {
+            var quote = (await db.Set<Quote>().FindAsync(trip.QuoteId))!;
+            var limit = (await ManualPayments.Settings(db)).Limit;
+            var blocked = await ManualPayments.Ineligible(db, winner.RiderId, quote.Commission, terms.Mode, terms.Method, limit);
+            if (blocked != null) throw new RuleError(blocked);
+            terms.Receiver = await ManualPayments.RiderNumber(db, winner.RiderId, terms.Method);
+        }
         winner.State="Accepted";trip.RiderId=winner.RiderId;trip.State="Assigned";
         trip.PickupDeadline=Now.AddSeconds(Setting("PickupSeconds",600));ResetPin(trip);
         var others=db.Set<Offer>().Where(o=>o.Id!=winner.Id&&(o.TripId==trip.Id||o.RiderId==winner.RiderId)&&(o.State=="Pending"||o.State=="Proposed"));
@@ -305,14 +340,44 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
                 t.LastPinAttempt=Now;t.PinAttempts++;
                 if(pins.Unprotect(t.PinCipher)!=req.Pin)return Results.Json(new{error="Incorrect trip PIN."},statusCode:400);
                 t.State="InProgress";t.PinCipher=null;Event(t,t.State,"PIN verified",actor);break;
+            case "request-payment" when rider && t.State=="InProgress":
+                var requested = await db.Set<TripPaymentTerms>().FindAsync(t.Id)
+                    ?? throw new RuleError("This ride does not use direct rider payment.");
+                if (!requested.Ready)
+                {
+                    requested.Ready=true;
+                    Event(t,"PaymentRequested","Rider requested the agreed fare at drop-off",actor);
+                }
+                break;
+            case "confirm-payment" when rider && t.State=="Completed":
+                if (await db.Set<TripPaymentTerms>().FindAsync(t.Id) == null)
+                    throw new RuleError("This ride does not use direct rider payment.");
+                break;
+            case "confirm-payment" when rider && t.State=="InProgress":
+                var terms = await db.Set<TripPaymentTerms>().FindAsync(t.Id)
+                    ?? throw new RuleError("This ride does not use direct rider payment.");
+                if (!terms.Ready) throw new RuleError("Request payment at drop-off first.");
+                var fare = (await db.Set<Quote>().FindAsync(t.QuoteId))!;
+                if (req.Amount != fare.Fare) throw new RuleError("Confirm the exact agreed fare.",400);
+                var operation = Rules.Required(req.Operation,80);
+                db.Add(new Cash { TripId=t.Id,RiderId=actor,Operation=operation,Expected=fare.Fare,
+                    Collected=fare.Fare,Commission=fare.Commission,Created=Now });
+                t.State="Completed";t.Completed=Now;
+                Event(t,t.State,"Destination reached; rider confirmed "+terms.Method+" payment",actor);
+                Event(t,terms.Method=="Cash"?"CashRecorded":"DirectPaymentRecorded",Rules.Pkr(fare.Fare),actor);
+                break;
             case "complete" when rider && t.State=="Completed":break;
             case "complete" when rider && t.State=="InProgress":
+                if (await db.Set<TripPaymentTerms>().FindAsync(t.Id) != null)
+                    throw new RuleError("Confirm the customer's payment to complete this ride.");
                 var delivery=await db.Set<Parcel>().FindAsync(t.Id);
                 if(delivery!=null && ParcelFlow.Confirm(delivery,req,deliveryCodes) is IResult error)return error;
                 t.State="Completed";t.Completed=Now;
                 await CompanyBilling.Charge(db,t);
                 Event(t,t.State,delivery==null?"Destination reached":"Recipient code verified; goods collection recorded",actor);break;
             case "cash" when rider && t.State=="Completed":
+                if (await db.Set<TripPaymentTerms>().FindAsync(t.Id) != null)
+                    throw new RuleError("Payment was already confirmed for this ride.");
                 if(await db.Set<WalletEntry>().AnyAsync(x=>x.TripId==t.Id && x.Kind=="Fare"))throw new RuleError("This fare was paid from the customer's wallet.");
                 if(t.CompanyId.HasValue)throw new RuleError("The company pays the fare. No ride cash is due.");
                 if((await db.Set<TripArrangement>().FindAsync(t.Id))?.PaymentChoice is { } choice && choice!="Cash")throw new RuleError("This booking uses online payment. No cash is due.");
@@ -342,9 +407,11 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var photo=partner==null||!Rules.Assigned(t.State)?null:await db.Set<Document>().Where(d=>d.RiderId==partner.Id&&d.Kind=="photo"&&d.Status=="Approved").OrderByDescending(d=>d.Created).Select(d=>(Guid?)d.Id).FirstOrDefaultAsync();
         var parcel=ParcelFlow.View(await db.Set<Parcel>().FindAsync(t.Id),t,viewer,deliveryCodes);
         var agreement=await db.Set<TripArrangement>().FindAsync(t.Id);
+        var terms=await db.Set<TripPaymentTerms>().FindAsync(t.Id);
         bool activeContact=Rules.Assigned(t.State);
         return new{initialFare=q.Fare-(FareBasis.Read(q)?.CustomerAdjustmentPaisa??0),fareVersion=agreement?.Version??0,
           tripAmount=t.State is "Cancelled" or "NoRiderFound"?0:q.Fare, paymentChoice=agreement?.PaymentChoice??"Cash",
+          manualPayment=terms==null?null:new{terms.Method,terms.Ready,receiver=t.State=="InProgress"&&terms.Ready?terms.Receiver:null},
           passengerName=(activeContact||viewer==t.CustomerId)?agreement?.PassengerName:null,
           passengerPhone=activeContact?agreement?.PassengerPhone:null,
           t.Id,t.State,t.CustomerChooses,t.Created,t.Completed,t.Note,quote=QuoteView(q,approach.Preview(q.Id)),t.PickupDeadline,partner=partner?.Name,plate=bike?.Plate,photo,parcel,

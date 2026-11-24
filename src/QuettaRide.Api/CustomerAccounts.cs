@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Mail;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace QuettaRide;
+
+public sealed class CustomerCredential
+{
+    public Guid AccountId { get; set; }
+    public string PasswordHash { get; set; } = "";
+    public string? Cnic { get; set; }
+    public string? Email { get; set; }
+    public string? ResetCode { get; set; }
+    public DateTime? ResetUntil { get; set; }
+    public int ResetAttempts { get; set; }
+}
+
+public record CustomerLogin(string Phone, string Password);
+public record CustomerDetails(string Cnic, string Email);
+public record RecoveryRequest(string Phone, string Email);
+public record PasswordReset(string Phone, string Code, string Password);
+
+public sealed partial class Accounts
+{
+    static readonly PasswordHasher<CustomerCredential> passwords = new();
+    readonly IDataProtector customerDetails = protection.CreateProtector("customer-account-details-v1");
+    readonly IDataProtector recoveryCodes = protection.CreateProtector("customer-recovery-code-v1");
+
+    internal static void MapCustomerAuth(RouteGroupBuilder api, WebApplication app)
+    {
+        var auth = api.MapGroup("/auth/customer").RequireRateLimiting("phone");
+        auth.MapPost("/signup", (CustomerLogin input, Accounts accounts) => accounts.SignUp(input));
+        auth.MapPost("/login", (CustomerLogin input, Accounts accounts) => accounts.PasswordLogin(input));
+        auth.MapPost("/reset", (PasswordReset input, Accounts accounts) => accounts.ResetPassword(input));
+        api.MapPost("/customer/account-details", (CustomerDetails input, ClaimsPrincipal user, Accounts accounts) =>
+            accounts.CompleteDetails(user.Id(), input)).RequireAuthorization("Customer");
+        // Mail delivery runs after the code is committed and the shared write lock is released.
+        app.MapPost("/api/auth/customer/recovery", (RecoveryRequest input, Accounts accounts, CancellationToken ct) =>
+            accounts.RequestRecovery(input, ct)).RequireRateLimiting("phone");
+    }
+
+    internal static Task<bool> NeedsCustomerDetails(RideDb db, Guid id) =>
+        db.Set<CustomerCredential>().AnyAsync(x => x.AccountId == id && (x.Cnic == null || x.Email == null));
+
+    internal static async Task RequireCustomerDetails(RideDb db, Guid id)
+    {
+        if (await NeedsCustomerDetails(db, id))
+            throw new RuleError("Enter your CNIC and email before booking a ride.", 403);
+    }
+
+    static void ValidatePassword(string? password)
+    {
+        if (password is not { Length: >= 8 and <= 128 } || string.IsNullOrWhiteSpace(password))
+            throw new RuleError("Use a password between 8 and 128 characters.", 400);
+    }
+
+    static string EmailAddress(string? input)
+    {
+        var value = input?.Trim() ?? "";
+        if (value.Length > 254 || !MailAddress.TryCreate(value, out var address) ||
+            address.Address != value || !address.Host.Contains('.') || value.Any(char.IsWhiteSpace))
+            throw new RuleError("Enter a valid email address.", 400);
+        return value;
+    }
+
+    async Task<IResult> SignUp(CustomerLogin input)
+    {
+        var phone = Rules.Phone(input.Phone);
+        ValidatePassword(input.Password);
+        await ServiceControls.Require(db, "CustomerSignup");
+        if (Synthetic(phone)) throw new RuleError("This mobile number is reserved.", 400);
+        if (await db.Set<Account>().AnyAsync(x => x.Phone == phone && x.Role == "Customer"))
+            throw new RuleError("This number already has an account. Sign in to continue.", 409);
+        var account = new Account { Phone = phone, Role = "Customer", Name = "Customer" };
+        var credential = new CustomerCredential { AccountId = account.Id };
+        credential.PasswordHash = passwords.HashPassword(credential, input.Password);
+        db.Add(account);
+        db.Add(credential);
+        return Results.Ok(Issue(account.Id));
+    }
+
+    IQueryable<CustomerCredential> CredentialFor(string phone) =>
+        from credential in db.Set<CustomerCredential>()
+        join account in db.Set<Account>() on credential.AccountId equals account.Id
+        where account.Enabled && account.Role == "Customer" && account.Phone == phone
+        select credential;
+
+    async Task<IResult> PasswordLogin(CustomerLogin input)
+    {
+        var credential = await CredentialFor(Rules.Phone(input.Phone)).SingleOrDefaultAsync();
+        if (credential == null || input.Password is not { Length: >= 8 and <= 128 } ||
+            passwords.VerifyHashedPassword(credential, credential.PasswordHash, input.Password) == PasswordVerificationResult.Failed)
+            throw new RuleError("Incorrect mobile number or password.", 401);
+        return await ReplaceSession(credential.AccountId);
+    }
+
+    async Task<IResult> CompleteDetails(Guid id, CustomerDetails input)
+    {
+        var credential = await db.Set<CustomerCredential>().FindAsync(id)
+            ?? throw new RuleError("Account setup is unavailable.", 409);
+        if (credential.Email != null && credential.Cnic != null) return Results.NoContent();
+        var cnic = input.Cnic?.Trim() ?? "";
+        if (!Regex.IsMatch(cnic, @"\A(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])\z"))
+            throw new RuleError("Enter the 13 digits on your CNIC.", 400);
+        var email = EmailAddress(input.Email);
+        credential.Cnic = customerDetails.Protect(cnic.Replace("-", ""));
+        credential.Email = customerDetails.Protect(email);
+        return Results.NoContent();
+    }
+
+    async Task<IResult> RequestRecovery(RecoveryRequest input, CancellationToken ct)
+    {
+        var phone = Rules.Phone(input.Phone);
+        var email = EmailAddress(input.Email);
+        var pickup = config.GetValue<bool>("Development:Simulation") && config.GetValue<bool>("Development:LocalRecoveryMail");
+        var host = config["RecoveryMail:Host"];
+        var from = config["RecoveryMail:From"];
+        if (!pickup && (string.IsNullOrWhiteSpace(host) || !MailAddress.TryCreate(from, out _)))
+            throw new RuleError("Password reset email is currently unavailable. Please try again later.", 503);
+
+        var now = DateTime.UtcNow;
+        string code;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await WriteFilter.Lock(db);
+            var credential = await CredentialFor(phone).SingleOrDefaultAsync(ct);
+            if (credential?.Email == null) return Results.NoContent();
+            var destination = customerDetails.Unprotect(credential.Email);
+            if (!string.Equals(email, destination, StringComparison.OrdinalIgnoreCase) || credential.ResetUntil > now.AddMinutes(9))
+                return Results.NoContent();
+            email = destination;
+            code = RandomNumberGenerator.GetInt32(100_000_000).ToString("D8");
+            credential.ResetCode = recoveryCodes.Protect(code);
+            credential.ResetUntil = now.AddMinutes(10);
+            credential.ResetAttempts = 0;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        using var mailer = new SmtpClient();
+        if (pickup)
+        {
+            mailer.DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory;
+            var directory = config["DataDirectory"] ?? Path.Combine(Directory.GetCurrentDirectory(), ".local");
+            mailer.PickupDirectoryLocation = Directory.CreateDirectory(Path.Combine(directory, "recovery-mail")).FullName;
+        }
+        else
+        {
+            mailer.Host = host!;
+            mailer.Port = config.GetValue("RecoveryMail:Port", 587);
+            mailer.EnableSsl = true;
+            if (config["RecoveryMail:Username"] is { Length: > 0 } name)
+                mailer.Credentials = new NetworkCredential(name, config["RecoveryMail:Password"]);
+        }
+        using var message = new MailMessage(from ?? "test@localhost", email, "Reset your Quetta Ride password",
+            $"Your password reset code is {code}. It expires in 10 minutes. If you didn't request it, you can ignore this email.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        try { await mailer.SendMailAsync(message, timeout.Token); }
+        catch (Exception ex) when (ex is SmtpException or OperationCanceledException)
+        {
+            throw new RuleError("We couldn't send the reset email. Try again in a minute.", 503);
+        }
+        return Results.NoContent();
+    }
+
+    async Task<IResult> ResetPassword(PasswordReset input)
+    {
+        ValidatePassword(input.Password);
+        var credential = await CredentialFor(Rules.Phone(input.Phone)).SingleOrDefaultAsync();
+        var invalid = Results.Json(new { error = "Incorrect or expired reset code." }, statusCode: 400);
+        if (credential?.ResetCode == null || credential.ResetUntil <= DateTime.UtcNow || credential.ResetAttempts >= 5)
+            return invalid;
+        credential.ResetAttempts++;
+        if (input.Code is not { Length: 8 } || !CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(recoveryCodes.Unprotect(credential.ResetCode)), Encoding.UTF8.GetBytes(input.Code)))
+            return invalid;
+        credential.PasswordHash = passwords.HashPassword(credential, input.Password);
+        credential.ResetCode = null;
+        credential.ResetUntil = null;
+        await db.Set<Session>().Where(x => x.AccountId == credential.AccountId && !x.Revoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Revoked, true));
+        return Results.NoContent();
+    }
+}

@@ -55,15 +55,6 @@ public partial class Home
         try{await SecureStorage.SetAsync(placesKey,savedPlaces.ToJsonString());}catch(Exception){ }
     }
 
-    void PlaceShortcuts()
-    {
-        var summary=new List<string>();
-        if(savedPlaces["home"]!=null)summary.Add(L("Home","گھر"));
-        if(savedPlaces["work"]!=null)summary.Add(L("Work","دفتر"));
-        if(savedPlaces["recent"] is JsonArray {Count:>0} recent)summary.Add(recent[0].Str("name"));
-        Link(L("Saved and recent places","محفوظ اور حالیہ مقامات"),string.Join(" · ",summary),SavedPlaces,"service_location");
-    }
-
     Task SavedPlaces()
     {
         Start("saved",L("Saved places","محفوظ مقامات"));

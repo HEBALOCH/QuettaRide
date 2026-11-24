@@ -89,37 +89,6 @@ public partial class Home
 
     bool animateWelcome;
 
-    void JourneyStops()
-    {
-        var rows = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
-            ColumnDefinitions = { new ColumnDefinition(30), new ColumnDefinition(GridLength.Star) }, ColumnSpacing = 2 };
-        var stem = new BoxView { WidthRequest = 2, Margin = new Thickness(0, 27),
-            HorizontalOptions = LayoutOptions.Center, Color = C("#95B5A4") };
-        rows.Add(stem);
-        Grid.SetRowSpan(stem, 2);
-        void Stop(int row, string label, string place)
-        {
-            var marker = new Border { WidthRequest = 14, HeightRequest = 14, StrokeThickness = 3,
-                StrokeShape = new RoundRectangle { CornerRadius = row == 0 ? 8 : 3 },
-                BackgroundColor = row == 0 ? C("#EEF5EB") : C("#F4C36A"), Stroke = C("#326E56"),
-                HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-            rows.Add(marker, 0, row);
-            var words = new VerticalStackLayout { Padding = new Thickness(6, 8), Spacing = 1 };
-            words.Add(Caption(label));
-            words.Add(Copy(place, 17, true));
-            rows.Add(words, 1, row);
-            var button = new Button { BackgroundColor = Colors.Transparent, MinimumHeightRequest = 52, Padding = 0 };
-            SemanticProperties.SetDescription(button, label + ", " + place);
-            AutomationProperties.SetIsInAccessibleTree(words, false);
-            button.Clicked += (_, _) => _ = Run(() => Choose(row == 0));
-            rows.Add(button, 0, row);
-            Grid.SetColumnSpan(button, 2);
-        }
-        Stop(0, L("Pickup", "پک اپ"), pickup?.Str("name") ?? L("Choose pickup", "پک اپ منتخب کریں"));
-        Stop(1, L("Destination", "منزل"), destination?.Str("name") ?? L("Choose destination", "منزل منتخب کریں"));
-        Body.Add(Panel(rows, 8));
-    }
-
     static string VehicleArt(string type) => type switch
     {
         "Bike" => "vehicle_bike", "Rickshaw" => "vehicle_rickshaw", "Car" => "vehicle_car", _ => ""

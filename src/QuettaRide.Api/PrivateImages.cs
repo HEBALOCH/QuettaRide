@@ -7,6 +7,15 @@ internal static class PrivateImages
 {
     public static async Task Store(Stream input,string path,bool portrait,CancellationToken ct)
     {
+        using var image = new MemoryStream();
+        await Store(input, image, portrait, ct);
+        image.Position = 0;
+        await using var output = File.Create(path);
+        await image.CopyToAsync(output, ct);
+    }
+
+    public static async Task Store(Stream input,Stream output,bool portrait,CancellationToken ct)
+    {
         using var buffer = new MemoryStream();
         await input.CopyToAsync(buffer, ct);
         buffer.Position = 0;
@@ -39,7 +48,6 @@ internal static class PrivateImages
         using var result = SKImage.FromBitmap(resized);
         using var encoded = result.Encode(SKEncodedImageFormat.Jpeg, 85);
         using var jpeg = encoded.AsStream();
-        await using var output = File.Create(path);
         await jpeg.CopyToAsync(output, ct);
     }
 

@@ -108,6 +108,21 @@ def check(admin, restart):
     assert a["fare"]==b["fare"]==locked["fare"]
     assert answer(1,b)[1]["state"]=="Searching"
     assert [o["offerId"] for o in listed(trip)["offers"]]==[b["id"]]
+    # A rider who already proposed must see and accept the customer's revised price.
+    fare_path = f"customer/trips/{trip}/fare"
+    new_fare = locked["fare"] + 500
+    changed = j.api(fare_path,{"version":0,"fare":new_fare},buyer)[1]
+    assert changed["fare"] == new_fare and changed["version"] == 1
+    assert listed(trip)["offers"] == []
+    select(trip,b,ok=(404,409))
+    revised = j.api("trips/"+trip,token=buyer)[1]["quote"]
+    assert revised["fare"] == new_fare
+    assert revised["fareDetails"]["customerAdjustmentPaisa"] == locked["fareDetails"]["customerAdjustmentPaisa"]+500
+    assert revised["commission"] == (new_fare*1200+5000)//10000
+    a,b = j.parallel([lambda:invitation(0,near),lambda:invitation(1,near)])
+    assert a["fare"] == b["fare"] == new_fare
+    answer(1,b)
+    locked = revised
     assert answer(0,a)[1]["state"]=="Searching"
     answer(1,a,False,ok=(404,))
     proposal=next(o for o in invites(0) if o["id"]==a["id"])
@@ -192,7 +207,9 @@ def check(admin, restart):
     assert j.api("active",token=riders[1-selected])[1]["trip"] is None
     cancel(trip,buyer)
     for viewer in (buyer,riders[selected]):
-        assert all(row["id"]!=trip for row in j.api("history",token=viewer)[1])
+        assert j.api("trips/"+trip,token=viewer)[1]["state"]=="Cancelled"
+        history=j.api("history",token=viewer)[1]
+        assert all(row["id"]!=trip and row["state"]=="Completed" for row in history)
 
     # One rider proposes on two customers' trips. Only one customer's selection can commit.
     trip,_=begin(buyer,near)

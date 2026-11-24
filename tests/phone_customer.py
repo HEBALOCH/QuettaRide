@@ -106,6 +106,16 @@ class Phone:
 
     def sign_in(self, nodes):
         local_api(self.adb)
+        if find(nodes, "Sign in") is not None:
+            label = "Sign in with an existing SMS account"
+            if find(nodes, label) is None:
+                view = next(n for n in nodes if n.get("scrollable") == "true")
+                left, top, right, bottom = map(int, re.findall(r"\d+", view.get("bounds", "")))
+                x = str((left + right) // 2)
+                self.adb("shell", "input", "swipe", x, str(bottom - 24), x, str(top + 24), "400")
+                nodes = self.wait(lambda ns: find(ns, label) is not None, "Find the existing SMS account option.")
+            self.tap(find(nodes, label))
+            nodes = self.wait(lambda ns: find(ns, "Send code") is not None, "Open the SMS sign-in form.")
         if editor(nodes, "API server") is None:
             self.tap(find(nodes, "Connection settings"))
             nodes = self.wait(lambda ns: editor(ns, "API server") is not None, "Open Connection settings in Customer.")
@@ -142,7 +152,7 @@ class Phone:
         if not component:
             raise RuntimeError("Install the Quetta Ride Customer APK first.")
         self.adb("shell", "am", "start", "-W", "-n", component)
-        nodes = self.wait(lambda ns: tab(ns, "Ride") is not None or find(ns, "Sign in by phone") is not None,
+        nodes = self.wait(lambda ns: tab(ns, "Ride") is not None or find(ns, "Sign in") is not None or find(ns, "Sign in by phone") is not None,
                           "Open the English Customer sign-in or dashboard screen. Finish any already pending verification.")
         if tab(nodes, "Ride") is None:
             nodes = self.sign_in(nodes)

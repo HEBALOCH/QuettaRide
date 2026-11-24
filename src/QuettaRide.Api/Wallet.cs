@@ -86,6 +86,8 @@ public static class Wallet
     {
         var trip = await db.Set<Trip>().SingleOrDefaultAsync(t=>t.Id==id && t.CustomerId==u.Id()) ?? throw new RuleError("Trip unavailable.",404);
         if (trip.CompanyId.HasValue || trip.State!="Completed" || trip.RiderId==null) throw new RuleError("This fare cannot be paid from your wallet.");
+        if (await db.Set<TripPaymentTerms>().FindAsync(id) != null)
+            throw new RuleError("The rider collects this fare directly.");
         var existing = await db.Set<WalletEntry>().SingleOrDefaultAsync(x=>x.TripId==id && x.Kind=="Fare");
         if (existing != null) return new { paidPaisa = -existing.Amount };
         await ServiceControls.Require(db,"WalletPay");

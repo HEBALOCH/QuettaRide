@@ -86,7 +86,8 @@ public partial class Home : ContentPage
     {
         if(Drawer.IsVisible){Drawer.IsVisible=false;return true;}
         if (busy) return true;
-        if (screen == "code") { Login(); return true; }
+        if (screen is "signup" or "recovery" or "reset" or "smslogin" or "code") { Login(); return true; }
+        if (screen == "accountdetails") return base.OnBackButtonPressed();
         if (api.LoggedIn && screen is not ("home" or "loading"))
         {
             _ = Run(backTarget ?? (() => Dashboard()));
@@ -126,7 +127,7 @@ public partial class Home : ContentPage
         try { await action(); }
         catch (Exception ex)
         {
-            if (!api.LoggedIn && screen is not ("login" or "code")) Login();
+            if (!api.LoggedIn && screen is not ("login" or "signup" or "recovery" or "reset" or "smslogin" or "code")) Login();
             else if (screen == "loading")
             {
                 Start("loading", L("Your ride", "آپ کی سواری"));
@@ -167,6 +168,11 @@ public partial class Home : ContentPage
             switch (screen)
             {
                 case "code": VerifyNumber(); break;
+                case "smslogin": PhoneLogin(); break;
+                case "signup": CustomerLogin(true); break;
+                case "accountdetails": CustomerAccountDetails(); break;
+                case "recovery": CustomerRecovery(false); break;
+                case "reset": CustomerRecovery(true); break;
                 case var view when view.StartsWith("batch", StringComparison.Ordinal) && batchRedraw != null:
                     await batchRedraw(); break;
                 case "search": await Choose(choosingOrigin, true); break;
@@ -204,7 +210,13 @@ public partial class Home : ContentPage
         ResetBatchDraft();
         live.Stop();
         if (RideClient.TestingBuild) { TestLogin(); return; }
-        Start("login", L("Sign in by phone", "فون سے سائن ان کریں"));
+        if (!Partner) { CustomerLogin(false); return; }
+        PhoneLogin();
+    }
+
+    void PhoneLogin()
+    {
+        Start(Partner ? "login" : "smslogin", L("Sign in by phone", "فون سے سائن ان کریں"));
         WelcomeScene();
         Text(L("Enter your mobile number to receive a six-digit code.", "چھ ہندسوں کا کوڈ حاصل کرنے کے لیے اپنا موبائل نمبر درج کریں۔"));
         var number = Field(L("Mobile number", "موبائل نمبر"), phone, Keyboard.Telephone);
@@ -231,7 +243,7 @@ public partial class Home : ContentPage
             host.Placeholder = "https://";
             host.TextChanged += (_, e) => serverDraft = e.NewTextValue ?? "";
         }
-        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; Login(); return Task.CompletedTask; });
+        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; PhoneLogin(); return Task.CompletedTask; });
 #if DEBUG
         Text(L("Development account", "آزمائشی اکاؤنٹ") + " · " + (Partner ? "03000000002" : "03000000001"), 13);
 #endif
@@ -256,7 +268,7 @@ public partial class Home : ContentPage
         }
         code.Completed += (_, _) => _ = Run(Verify);
         Button(L("Verify", "تصدیق کریں"), Verify);
-        Button(L("Change number / resend", "نمبر تبدیل کریں یا دوبارہ بھیجیں"), () => { Login(); return Task.CompletedTask; }, true);
+        Button(L("Change number / resend", "نمبر تبدیل کریں یا دوبارہ بھیجیں"), () => { PhoneLogin(); return Task.CompletedTask; }, true);
     }
 
     DateTimeOffset infoChecked;
@@ -266,6 +278,11 @@ public partial class Home : ContentPage
         var currentInfo = refreshInfo ? await api.Call("info") : info;
         if(refreshInfo)infoChecked=DateTimeOffset.UtcNow;
         var currentProfile = await api.Call("me");
+        if (!Partner && currentProfile["needsCustomerDetails"]?.GetValue<bool>() == true)
+        {
+            CustomerAccountDetails();
+            return;
+        }
         var currentTrip = (await api.Call("active"))["trip"];
         var currentOffers = Partner && currentTrip==null ? await api.Call("partner/offers") : new JsonArray();
         var currentResponses = await RiderResponses(currentTrip);

@@ -56,8 +56,16 @@ public sealed partial class Rides
     {
         var passenger=CleanPassenger(req.Passenger);
         var method=req.PaymentChoice??"Cash";
+        var settings = await ManualPayments.Settings(db);
+        bool manual = q.ServiceType == "Ride" && !req.CompanyId.HasValue && settings.Mode != "Legacy";
+        if (manual)
+        {
+            if (!ManualPayments.RideMethods(settings).Contains(method))
+                throw new RuleError("Choose an available payment method for this ride.",400);
+            db.Add(new TripPaymentTerms { TripId = t.Id, Mode = settings.Mode, Method = method });
+        }
         if (passenger!=null && q.ServiceType!="Ride") throw new RuleError("Passenger details apply to rides only.",400);
-        if (method!="Cash" && (req.CompanyId!=null || method!="Wallet" && (await db.Set<RideChannels>().FindAsync(1))?.Instructions(method) is not {Length:>0}))
+        if (!manual && method!="Cash" && (req.CompanyId!=null || method!="Wallet" && (await db.Set<RideChannels>().FindAsync(1))?.Instructions(method) is not {Length:>0}))
             throw new RuleError("This payment method is unavailable.",400);
         db.Add(new TripArrangement { TripId=t.Id,PassengerName=passenger?.Name,PassengerPhone=passenger?.Phone,PaymentChoice=method,FirstOffer=q.Fare });
     }

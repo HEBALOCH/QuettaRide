@@ -236,6 +236,10 @@ public sealed class RideDb(DbContextOptions<RideDb> options) : IdentityDbContext
     {
         base.OnModelCreating(m);
         Rides.ConfigureBooking(m);
+        ManualPayments.Configure(m);
+        var credentials=m.Entity<CustomerCredential>().ToTable("CustomerCredential");
+        credentials.HasKey(x=>x.AccountId);
+        credentials.HasOne<Account>().WithOne().HasForeignKey<CustomerCredential>(x=>x.AccountId);
         StaffAccess.Configure(m);
         m.Entity<MapZone>().HasIndex(z=>z.Enabled);
         m.Entity<PublishedVehicleRate>().HasKey(r => r.VehicleType);

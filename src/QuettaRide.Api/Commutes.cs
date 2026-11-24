@@ -157,7 +157,10 @@ public static class Commutes
 
     static async Task<object> Seats(RideDb db,Guid account,Guid id,bool series,bool reserve)
     {
-        if(reserve) await ServiceControls.Require(db,"Commute");
+        if(reserve) {
+            await Accounts.RequireCustomerDetails(db,account);
+            await ServiceControls.Require(db,"Commute");
+        }
         var selected=await Accessible(db,account).SingleOrDefaultAsync(d=>d.Id==id)??throw new RuleError("Departure unavailable.",404);
         var now=DateTime.UtcNow;
         if(selected.StartUtc<=now||selected.State!="Scheduled")throw new RuleError("This departure is closed.");

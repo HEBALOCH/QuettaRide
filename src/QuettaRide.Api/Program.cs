@@ -24,6 +24,8 @@ if (!string.IsNullOrWhiteSpace(proxyAddress))
     });
 }
 bool demo=cfg.GetValue<bool>("Development:Simulation");
+bool localVpsAdmin=builder.Environment.IsDevelopment() && cfg.GetValue<bool>("Development:VpsAdmin");
+if(localVpsAdmin && demo)throw new InvalidOperationException("The VPS admin profile requires simulation to be off.");
 if(demo&&!builder.Environment.IsDevelopment())throw new InvalidOperationException("Simulation requires Development.");
 var root=Path.GetFullPath(cfg["DataDirectory"]??Path.Combine(builder.Environment.ContentRootPath,".local"));
 Directory.CreateDirectory(root);
@@ -59,7 +61,8 @@ builder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("guest-codes", option
 builder.Services.AddMemoryCache();builder.Services.AddScoped<PickupRoute>();
 if(demo){builder.Services.AddScoped<IRoutes,LocalMaps>();builder.Services.AddScoped<IAddresses,LocalMaps>();}
 else{builder.Services.AddScoped<IRoutes,GoogleMaps>();builder.Services.AddScoped<IAddresses,GoogleMaps>();}
-builder.Services.AddHostedService<DispatchWorker>();builder.Services.AddSingleton<Push>();
+if(!localVpsAdmin)builder.Services.AddHostedService<DispatchWorker>();
+builder.Services.AddSingleton<Push>();
 builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=6_000_000);
 var testingGateway = cfg.GetValue<bool>("Testing:Gateway");
 var deviceTesting = demo && sqlite && cfg.GetValue<bool>("Testing:Devices");
@@ -102,7 +105,13 @@ app.Use(async(ctx,next)=>{
 });
 if(!app.Environment.IsDevelopment()){app.UseHsts();app.UseHttpsRedirection();}
 if (testingGateway && !demo) app.MapReverseProxy();
-app.UseStaticFiles();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
+app.UseStaticFiles();
+if(localVpsAdmin)app.Use(async(ctx,next)=>{
+    var path=ctx.Request.Path;
+    if(path=="/" || path.StartsWithSegments("/admin") || path=="/map" || path=="/api/map-restrictions" || path=="/health/ready")await next();
+    else ctx.Response.StatusCode=404;
+});
+app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
 app.MapGet("/test", TestPage.Render);
@@ -128,11 +137,13 @@ api.MapGet("/info",async(RideDb db)=>{
     var switches=await db.Set<ServiceSwitch>().ToDictionaryAsync(x=>x.Code,x=>x.Enabled);
     var rates=await ServicePricing.Catalog(cfg,db);
     var channels=await db.Set<RideChannels>().FindAsync(1)??new RideChannels();
-    return new{supportWhatsApp=channels.WhatsApp,paymentChannels=new{channels.JazzCash,channels.Easypaisa,channels.Bank},development=demo,features=switches,vehicleRates=rates.Where(rate=>switches.GetValueOrDefault(rate.VehicleType,true)).ToArray(),serverTime=DateTime.UtcNow,supportPhone=prefs?.SupportPhone??cfg["Support:Phone"],supportHours=prefs?.SupportHours??cfg["Support:Hours"]};
+    var commission=await ManualPayments.Settings(db);
+    return new{manualRidePayments=commission.Mode!="Legacy",manualRideMethods=ManualPayments.RideMethods(commission),supportWhatsApp=channels.WhatsApp,paymentChannels=new{channels.JazzCash,channels.Easypaisa,channels.Bank},development=demo,features=switches,vehicleRates=rates.Where(rate=>switches.GetValueOrDefault(rate.VehicleType,true)).ToArray(),serverTime=DateTime.UtcNow,supportPhone=prefs?.SupportPhone??cfg["Support:Phone"],supportHours=prefs?.SupportHours??cfg["Support:Hours"]};
 });
 api.MapPost("/auth/request",(PhoneRequest r,Accounts a)=>a.Request(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/verify",(CodeRequest r,Accounts a)=>a.Verify(r)).RequireRateLimiting("phone");
 api.MapPost("/auth/refresh",(RefreshRequest r,Accounts a)=>a.Refresh(r)).RequireRateLimiting("phone");
+if (!deviceTesting) Accounts.MapCustomerAuth(api, app);
 if (deviceTesting)
 {
     app.MapPost("/api/testing/guest", PilotGuest.Issue).RequireRateLimiting("guest-codes");

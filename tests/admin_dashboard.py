@@ -1,9 +1,10 @@
 """Exercise delegated staff access and live service controls against an isolated API."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import pathlib
 import subprocess
 import sys
 import re
+import sqlite3
 import tempfile
 import uuid
 
@@ -101,6 +102,29 @@ def in_process_api(folder):
             process.wait(timeout=30)
 
 
+def check_support_backlog(owner, folder):
+    case_id, booking_id = uuid.uuid4(), uuid.uuid4()
+    rows = [(case_id, booking_id, "Earlier open incident", "Open", "2026-01-01")]
+    rows.extend((uuid.uuid4(), uuid.uuid4(), "Archived support fixture", "Resolved", "2026-01-02")
+                for _ in range(80))
+    with closing(sqlite3.connect(pathlib.Path(folder)/"development.db")) as db:
+        db.executemany("INSERT INTO Ticket (Id, AccountId, TripId, Message, Status, AssignedTo, Created) "
+                       "VALUES (?, ?, ?, ?, ?, '', ?)",
+                       [(str(i).upper(), str(uuid.uuid4()).upper(), str(t).upper(), m, s, d)
+                        for i,t,m,s,d in rows])
+        db.commit()
+    first = owner.page("/admin/support")
+    assert "Earlier open incident" in first and "rel=next" in first
+    archived = owner.page("/admin/support?q=Archived&page=2")
+    assert archived.count("Archived support fixture") == 20 and "rel=prev" in archived
+    for identifier in (case_id, booking_id):
+        case = owner.page("/admin/support?q="+str(identifier))
+        fields = Forms(case).fields("/admin/support")
+        assert fields["id"].lower() == str(case_id)
+    owner.page("/admin/support", dict(fields, status="Resolved", note="Verified backlog resolution"), 302)
+    assert "Verified backlog resolution" in owner.page("/admin/support?q="+str(case_id))
+
+
 def main():
     server=in_process_api if "--in-process" in sys.argv else local_api
     with tempfile.TemporaryDirectory() as folder, server(folder) as owner:
@@ -173,6 +197,7 @@ def main():
         assert public["supportPhone"]==contact["phone"] and public["supportWhatsApp"]==contact["whatsapp"]
         assert public["paymentChannels"]=={"jazzCash":contact["jazzcash"],"easypaisa":contact["easypaisa"],"bank":contact["bank"]}
         check_switch_catalogue(owner)
+        check_support_backlog(owner,folder)
     print("PASS: permission summaries, revocation, 21 switches, vehicle prices, quote preservation and audit history.")
 
 

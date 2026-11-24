@@ -17,12 +17,20 @@ public static class MobileEndpoints
         Rides.MapCommunication(m,c);
         DeliveryBatches.Map(c);
         var p=m.MapGroup("/partner").RequireAuthorization("Partner");
+        ManualPayments.Map(p);
         p.MapGet("/bonuses",(ClaimsPrincipal user,RideDb db)=>PartnerBonuses.Progress(db,user.Id()));
         PartnerTraining.Map(p);
         Instalments.Map(c);
         m.MapPost("/account/close",(CodeRequest proof,ClaimsPrincipal u,Accounts accounts,Rides rides)=>accounts.Close(u.Id(),proof,rides)).RequireRateLimiting("phone");
         m.MapPost("/auth/logout",async(ClaimsPrincipal u,RideDb db)=>{await db.Set<Session>().Where(x=>x.AccountId==u.Id()&&!x.Revoked).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Revoked,true));await db.Set<Device>().Where(x=>x.AccountId==u.Id()).ExecuteDeleteAsync();return Results.NoContent();});
-        m.MapGet("/me",async(ClaimsPrincipal u,RideDb db)=>{var a=(await db.Set<Account>().FindAsync(u.Id()))!;var r=await db.Set<Rider>().SingleOrDefaultAsync(x=>x.AccountId==a.Id);return new{a.Name,a.Phone,a.Role,plate=r?.Plate,vehicleType=r?.VehicleType,online=r?.Online,approved=r?.Approved,review=r?.Review,reason=r?.Reason};});
+        m.MapGet("/me",async(ClaimsPrincipal u,RideDb db)=>{
+            var a=(await db.Set<Account>().FindAsync(u.Id()))!;
+            var r=await db.Set<Rider>().SingleOrDefaultAsync(x=>x.AccountId==a.Id);
+            var policy=r==null ? null : await ManualPayments.Settings(db);
+            bool commissionBlocked=policy is {Mode:not "Legacy"} && await ManualPayments.Due(db,a.Id)>=policy.Limit;
+            var needsCustomerDetails = a.Role=="Customer" && await Accounts.NeedsCustomerDetails(db,a.Id);
+            return new{a.Name,a.Phone,a.Role,needsCustomerDetails,plate=r?.Plate,vehicleType=r?.VehicleType,online=r?.Online,approved=r?.Approved,review=r?.Review,reason=r?.Reason,commissionBlocked};
+        });
         m.MapPost("/me",async(ProfileEdit input,ClaimsPrincipal u,RideDb db,Rides rides)=>{
             var a=(await db.Set<Account>().FindAsync(u.Id()))!;
             a.Name=Rules.Required(input.Name,80);
@@ -99,7 +107,7 @@ public static class MobileEndpoints
             var credits=db.Set<WalletEntry>().Where(x=>x.AccountId==id && x.State=="Posted" && (x.Kind=="Earning" || x.Kind=="Bonus"));
             long walletEarnings=await credits.SumAsync(x=>x.Amount);
             long todayWallet=await credits.Where(x=>x.Created>=midnight).SumAsync(x=>x.Amount);
-            return new{held,commission,goodsCollected,companyNet,walletEarnings,settled=paid,due=commission-paid,
+            return new{held,commission,goodsCollected,companyNet,walletEarnings,settled=paid,due=await ManualPayments.Due(db,id),
                 net=held-commission+companyNet+walletEarnings,todayNet=todayCash+todayCompany+todayWallet,
                 settlements=await db.Set<Settlement>().Where(x=>x.RiderId==id).OrderByDescending(x=>x.Created).Take(30).Select(x=>new{x.Amount,x.Created,x.Reason}).ToListAsync()};});
         p.MapPost("/documents/{kind}",async(string kind,HttpRequest request,ClaimsPrincipal u,RideDb db)=>{

@@ -5,22 +5,18 @@ public partial class Home
 {
     void PendingFare(JsonNode ride)
     {
-        var q=ride["quote"]!;long fare=(long)q.Num("fare"),version=(long)ride.Num("fareVersion");
-        var row=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Auto),new ColumnDefinition(GridLength.Auto)},ColumnSpacing=6};
-        row.Add(Stat(L("Current offer","موجودہ پیشکش"),q.Money("fare")));
-        Button Step(int delta)
+        var quote = ride["quote"]!;
+        long current = (long)quote.Num("fare");
+        long version = (long)ride.Num("fareVersion");
+        var controls = FareStepButtons(quote, () => current, fare => { _ = Run(() => UpdateOffer(fare)); });
+        Card(Stat(L("Current offer", "موجودہ پیشکش"), quote.Money("fare")),
+            controls, Caption(L("Initial estimate", "ابتدائی کرایہ") + " · " + ride.Money("initialFare")));
+
+        async Task UpdateOffer(long fare)
         {
-            var button=ActionButton(delta>0?"+5":"−5",async()=>{
-                try{await api.Call("customer/trips/"+ride.Str("id")+"/fare",new{version,fare=fare+delta});}
-                catch{await Dashboard();throw;}
-                await Dashboard();
-            },true);
-            button.IsEnabled=fare+delta>=Math.Max(1,(long)q["fareDetails"].Num("minimumOfferPaisa")) && fare+delta<=(long)q.Num("maximumOfferPaisa");
-            SemanticProperties.SetDescription(button,delta>0?L("Add five rupees","پانچ روپے بڑھائیں"):L("Subtract five rupees","پانچ روپے کم کریں"));
-            return button;
+            try { await api.Call("customer/trips/" + ride.Str("id") + "/fare", new { version, fare }); }
+            finally { await Dashboard(); }
         }
-        row.Add(Step(-500),1);row.Add(Step(500),2);
-        Card(Caption(L("Initial estimate","ابتدائی کرایہ")+" · "+ride.Money("initialFare")),row);
     }
 
     void RatingForm(string id)
