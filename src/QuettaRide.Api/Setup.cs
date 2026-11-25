@@ -18,6 +18,7 @@ public static class Setup
                 "PasswordHash" TEXT NOT NULL, "Cnic" TEXT, "Email" TEXT,
                 "ResetCode" TEXT, "ResetUntil" TEXT, "ResetAttempts" INTEGER NOT NULL);
             """);
+        await Commerce.UpgradeSqlite(db);
         await db.Database.ExecuteSqlRawAsync(Rides.BookingSqlite);
         await db.Database.ExecuteSqlRawAsync(ManualPayments.Schema.Replace("bytea", "blob").Replace("timestamp with time zone", "text"));
         if(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM pragma_table_info('Quote') WHERE name='FareBasisJson'").SingleAsync()==0)

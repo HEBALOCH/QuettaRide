@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace QuettaRide;
 public record RouteEstimate(int Metres,int Seconds,string Provider,string? EncodedPath=null);
-public record EstimateRequest(Place Pickup, Place? Destination, string VehicleType="Bike", string ServiceType="Ride", int RentalHours=0);
+public record EstimateRequest(Place Pickup, Place? Destination, string VehicleType="Bike", string ServiceType="Ride", int RentalHours=0,string? PromoCode=null);
 public interface IRoutes { Task<RouteEstimate> Estimate(Place pickup,Place destination,string vehicleType); }
 public interface IAddresses { Task<List<Place>> Search(string query, CancellationToken cancellationToken = default); }
 internal static class PlaceQuery
@@ -85,7 +85,7 @@ public sealed class GoogleMaps(IHttpClientFactory http,IConfiguration config): I
     {
         var mode=vehicleType switch{
             "Bike"=>"TWO_WHEELER",
-            "Car" or "Rickshaw"=>"DRIVE",
+            "Car" or "CarBusiness" or "Cargo" or "Rickshaw"=>"DRIVE",
             _=>throw new RuleError("Unsupported routing vehicle.",400)
         };
         object Waypoint(Place p)=>new{location=new{latLng=new{latitude=p.Lat,longitude=p.Lng}}};

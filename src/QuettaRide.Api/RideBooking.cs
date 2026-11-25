@@ -84,7 +84,7 @@ public sealed partial class Rides
         var prior=q.Fare;
         var policy=(await db.Set<Policy>().FindAsync(q.PolicyId))!;
         q.FareBasisJson=System.Text.Json.JsonSerializer.Serialize(basis with {CustomerAdjustmentPaisa=basis.CustomerAdjustmentPaisa+change.Fare-prior});
-        q.Fare=change.Fare;q.Commission=Rules.Commission(q.Fare,policy.CommissionBps);a.Version++;
+        q.Fare=change.Fare;q.Commission=Rules.Commission(q.Fare,basis.CategoryCommissionBps??policy.CommissionBps);a.Version++;
         var previous=await RoundOffers(t).ToListAsync();
         var eligible=(await Eligible(q)).ToDictionary(x=>x.Id);
         var renew=previous.Where(o=>eligible.ContainsKey(o.RiderId)).Select(o=>o.RiderId).Distinct().ToList();

@@ -39,6 +39,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var fare=rental?checked(rate.HourlyRatePaisa*req.RentalHours):checked((long)decimal.Ceiling(baseFare*(decimal)rate.FareMultiplierBps/(10_000m*policy.RoundTo))*policy.RoundTo);
         var q=new Quote{CustomerId=customer,AreaId=area.Id,PolicyId=policy.Id,VehicleType=req.VehicleType,ServiceType=req.ServiceType,RentalHours=req.RentalHours,HourlyRatePaisa=rental?rate.HourlyRatePaisa:0,Pickup=req.Pickup.Name,PickLat=req.Pickup.Lat,PickLng=req.Pickup.Lng,Destination=destination.Name,DropLat=destination.Lat,DropLng=destination.Lng,Metres=estimate.Metres,Seconds=estimate.Seconds,Provider=estimate.Provider,Fare=fare,Commission=Rules.Commission(fare,policy.CommissionBps),Expires=Now.AddMinutes(3)};
         q.FareBasisJson = FareBasis.Capture(policy, rate, baseFare, fare);
+        await Commerce.Price(db,q,req,policy,Now);
         db.Add(q);approach.RememberPreview(q.Id,estimate.EncodedPath);return q;
     }
     public static object QuoteView(Quote q,string? roadPath=null)
@@ -96,10 +97,11 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
                 var policy=await db.Set<Policy>().FindAsync(q.PolicyId)??throw new RuleError("Fare policy unavailable.");
                 q.FareBasisJson=System.Text.Json.JsonSerializer.Serialize(basis with {CustomerAdjustmentPaisa=offer-q.Fare});
                 q.Fare=offer;
-                q.Commission=Rules.Commission(offer,policy.CommissionBps);
+                q.Commission=Rules.Commission(offer,basis.CategoryCommissionBps??policy.CommissionBps);
             }
         }
         var t=new Trip{QuoteId=q.Id,CustomerId=customer,CompanyId=req.CompanyId,CustomerChooses=customerChooses,BookingKey=key,Note=req.Note??"",Created=Now,Deadline=Now.AddSeconds(Setting("SearchSeconds",150))};
+        await Commerce.Redeem(db,q);
         await AddArrangement(t,req,q);
         ParcelFlow.Add(db,t,q.ServiceType,req.Parcel,deliveryCodes);
         db.Add(t);Event(t,"Searching","Requested",customer);return t;
@@ -363,6 +365,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
                 db.Add(new Cash { TripId=t.Id,RiderId=actor,Operation=operation,Expected=fare.Fare,
                     Collected=fare.Fare,Commission=fare.Commission,Created=Now });
                 t.State="Completed";t.Completed=Now;
+                await Commerce.Earn(db,t);
                 Event(t,t.State,"Destination reached; rider confirmed "+terms.Method+" payment",actor);
                 Event(t,terms.Method=="Cash"?"CashRecorded":"DirectPaymentRecorded",Rules.Pkr(fare.Fare),actor);
                 break;
@@ -373,6 +376,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
                 var delivery=await db.Set<Parcel>().FindAsync(t.Id);
                 if(delivery!=null && ParcelFlow.Confirm(delivery,req,deliveryCodes) is IResult error)return error;
                 t.State="Completed";t.Completed=Now;
+                await Commerce.Earn(db,t);
                 await CompanyBilling.Charge(db,t);
                 Event(t,t.State,delivery==null?"Destination reached":"Recipient code verified; goods collection recorded",actor);break;
             case "cash" when rider && t.State=="Completed":

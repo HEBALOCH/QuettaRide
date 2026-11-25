@@ -18,7 +18,12 @@ public static partial class AdminEndpoints
                   where search==""||a.Name.Contains(search)||j.Pickup.Contains(search)||j.Destination.Contains(search)||t.State==search
                   orderby t.Created descending,t.Id
                   select new{t.Id,t.State,t.Created,j.Pickup,j.Destination,j.Fare,a.Name};
-        var rows=await query.Skip(index*40).Take(41).ToListAsync();
+        var scope=ctx.Request.Path.Value!.Split('/').Last();
+        var filtered=query.AsQueryable();
+        if(scope=="live")filtered=filtered.Where(x=>x.State=="Assigned" || x.State=="Arrived" || x.State=="InProgress");
+        if(scope=="requests")filtered=filtered.Where(x=>x.State=="Searching");
+        if(scope=="completed")filtered=filtered.Where(x=>x.State=="Completed");
+        var rows=await filtered.Skip(index*40).Take(41).ToListAsync();
         var fresh=DateTime.UtcNow.AddSeconds(-90);
         var online=await (from r in db.Set<Rider>() join p in db.Set<Position>() on r.AccountId equals p.RiderId
                           where r.Online&&r.Approved&&p.Observed>=fresh select r.Id).CountAsync();
@@ -93,24 +98,41 @@ public static partial class AdminEndpoints
         var body=new StringBuilder(Panel("Find a rider",Search("Name or plate",query,"Rider name or registration")));
         body.Append(Panel("Add a rider",Form("/admin/riders/add",token,
             Input("name","Rider name",attributes:"required maxlength=80")+Input("phone","Mobile number","tel",attributes:"required placeholder='03XX XXXXXXX'")+
-            Select("vehicle","Vehicle",["Bike","Rickshaw","Car"])+Input("plate","Vehicle registration",attributes:"required maxlength=24"),"Add rider")+
+            Select("vehicle","Vehicle",ServicePricing.Vehicles)+Input("plate","Vehicle registration",attributes:"required maxlength=24"),"Add rider")+
             "<p class=muted>The rider can sign in by SMS and submit documents for approval.</p>"));
         var riderIds = riders.Take(30).Select(row => row.r.AccountId).ToArray();
         var training = (await db.Set<TrainingCompletion>().Where(row => riderIds.Contains(row.RiderId))
             .OrderByDescending(row => row.Version).ToListAsync()).ToLookup(row => row.RiderId);
         foreach(var x in riders.Take(30))
         {
-            var docs=await db.Set<Document>().Where(d=>d.RiderId==x.r.AccountId).OrderByDescending(d=>d.Created).Take(12).ToListAsync();
+            var docs=await db.Set<Document>().Where(d=>d.RiderId==x.r.AccountId).OrderByDescending(d=>d.Created).ToListAsync();
             var pos=await db.Set<Position>().SingleOrDefaultAsync(p=>p.RiderId==x.r.AccountId);
             body.Append($"<article class=panel><div class=record-heading><h2>{E(x.Name)}</h2>{Badge(x.r.Review)}</div><dl class=facts>");
             body.Append(Fact("Vehicle",x.r.VehicleType)+Fact("Registration",string.IsNullOrEmpty(x.r.Plate)?"Not provided":x.r.Plate)+Fact("Availability",x.r.Online?"Online":"Offline")+Fact("Last GPS (Quetta time)",pos==null?"Unavailable":Time(pos.Observed)));
             body.Append(Fact("Partner training", PartnerTraining.Review(training[x.r.AccountId].FirstOrDefault())) + "</dl>");
-            if(docs.Count>0) body.Append("<ul class=documents>"+string.Concat(docs.Select(d=>$"<li><a href='/admin/doc/{d.Id}'>{E(d.Kind)} <small>{E(d.Status)}</small></a></li>"))+"</ul>");
+            if(docs.Count>0) body.Append("<ul class=documents>"+string.Concat(docs.Take(12).Select(d=>$"<li><a href='/admin/doc/{d.Id}'>{E(d.Kind)} <small>{E(d.Status)}</small></a></li>"))+"</ul>");
             else body.Append("<p class=muted>No documents submitted.</p>");
-            body.Append(Form("/admin/review",token,Hidden("id",x.r.AccountId)+Select("decision","Review decision",["Approve","Reject","Suspend"])+Input("reason","Review reason",attributes:"maxlength=240"),"Save review")+"</article>");
+            var missing = MissingApprovalItems(x.r, docs);
+            if (missing.Count > 0)
+                body.Append($"<p class=notice>Required for approval: {E(string.Join(", ", missing))}. Update registration and submit missing documents in the rider app.</p>");
+            var decision = "<label>Review decision<select name=decision required><option value='' selected disabled>Choose a decision</option>" +
+                (missing.Count == 0 ? "<option>Approve</option>" : "<option disabled>Approve (requirements pending)</option>") +
+                "<option>Reject</option><option>Suspend</option></select></label>";
+            body.Append(Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+Input("reason","Review reason",attributes:"required maxlength=240"),"Save review")+"</article>");
         }
         if(riders.Count==0) body.Append(Empty("No riders found",query==""?"Registered riders appear here.":"Try a different name or plate."));
         return ConsolePage(ctx,"Rider review","Review rider documents, registration and eligibility.",body+Pager(index,riders.Count>30,query));
+    }
+
+    static List<string> MissingApprovalItems(Rider rider, IEnumerable<Document> documents)
+    {
+        var current = documents.Where(d => d.Status != "Replaced").Select(d => d.Kind).ToHashSet();
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(rider.Plate)) missing.Add("vehicle registration number");
+        if (!current.Contains("identity")) missing.Add("identity document");
+        if (!current.Contains("licence")) missing.Add("driving licence");
+        if (!current.Contains("bike")) missing.Add("vehicle document");
+        return missing;
     }
 
     static async Task<IResult> SupportPage(HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page)
@@ -185,13 +207,7 @@ public static partial class AdminEndpoints
         var area=await db.Set<Area>().FirstAsync();
         var current=await db.Set<Policy>().OrderByDescending(p=>p.Created).FirstAsync();
         static string N(object n) => Convert.ToString(n,CultureInfo.InvariantCulture)??"";
-        var fare=Panel("Fare policy","<p class=section-hint>Publishing these values creates a new fare version. One rupee is 100 paisa.</p>"+
-            Form("/admin/fare",token,Hidden("version",current.Id)+Input("base","Base fare (paisa)","number",N(current.Base),"min=0 max=1000000")+
-                Input("km","Paisa per km","number",N(current.PerKm),"min=0 max=100000")+
-                Input("minute","Paisa per minute","number",N(current.PerMinute),"min=0 max=100000")+
-                Input("round","Round fare up to (paisa)","number",N(current.RoundTo),"min=1 max=100000")+
-                Input("min","Minimum fare (paisa)","number",N(current.Minimum),"min=0 max=1000000")+
-                Input("bps","Commission (basis points)","number",N(current.CommissionBps),"min=0 max=10000"),"Publish fare policy"));
+        var fare=Panel("Fare policy","<a href='/admin/pricing'>Configure vehicle fares and preview estimates</a>");
         var boundary=Panel("Service area",Form("/admin/area",token,Input("lat","Centre latitude","number",N(area.Lat),"min=-90 max=90 step=any")+
             Input("lng","Centre longitude","number",N(area.Lng),"min=-180 max=180 step=any")+
             Input("radius","Radius (km)","number",N(area.RadiusKm),"max=100 step=any")+

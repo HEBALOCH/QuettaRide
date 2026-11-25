@@ -52,6 +52,7 @@ public static partial class AdminEndpoints
         admin.MapGet("/operations",StaffPage);
         MapWallet(admin);
         MapCommission(admin);
+        MapCommerce(admin);
         MapCommutes(admin);
         admin.MapPost("/operations",async(HttpContext ctx,RideDb db)=>{
             if(!ctx.User.IsInRole("Administrator"))return Results.Forbid();
@@ -88,6 +89,8 @@ public static partial class AdminEndpoints
         admin.MapPost("/logout",async(SignInManager<IdentityUser> s)=>{await s.SignOutAsync();return Results.Redirect("/admin/login");});
         MapDashboard(admin);
         MapZoneEditor(admin);
+        foreach(var scope in new[]{"live","completed","requests"})
+            admin.MapGet("/dispatch/"+scope,DispatchPage).RequireAuthorization(policy=>policy.RequireAssertion(c=>StaffAccess.Has(c.User,"bookings")));
         admin.MapGet("/dispatch",DispatchPage).RequireAuthorization(policy => policy.RequireAssertion(c => StaffAccess.Has(c.User,"bookings")));
         admin.MapGet("/trip/{id:guid}",TripPage).RequireAuthorization(policy => policy.RequireAssertion(c => StaffAccess.Has(c.User,"bookings")));
         admin.MapPost("/trip/{id:guid}/cancel",async(Guid id,HttpContext ctx,RideDb db,Rides rides)=>{if(!StaffAccess.Has(ctx.User,"dispatch"))return Results.Forbid();var t=await db.Set<Trip>().FindAsync(id)??throw new RuleError("Trip unavailable.",404);var reason=(await ctx.Request.ReadFormAsync())["reason"].ToString();await rides.Command(t.CustomerId,id,new("cancel",Reason:reason));Audit(db,ctx.User,"Cancelled trip",id.ToString(),reason);return Results.Redirect($"/admin/trip/{id}");});
@@ -140,7 +143,7 @@ public static partial class AdminEndpoints
         admin.MapGet("/doc/{id:guid}",async(Guid id,HttpContext ctx,RideDb db)=>{if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();var d=await db.Set<Document>().FindAsync(id)??throw new RuleError("Document missing.",404);return Results.File(Path.Combine(root,"documents",d.FileKey),d.ContentType);});
         admin.MapPost("/review",async(HttpContext ctx,RideDb db)=>{if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();var f=await ctx.Request.ReadFormAsync();var id=Guid.Parse(f["id"].ToString());var r=await db.Set<Rider>().SingleAsync(x=>x.AccountId==id);var docs=(await db.Set<Document>().Where(x=>x.RiderId==id&&x.Status!="Replaced").OrderByDescending(x=>x.Created).ToListAsync()).DistinctBy(x=>x.Kind).ToList();var reason=Rules.Required(f["reason"],240);
             var action=f["decision"].ToString();if(action is not ("Approve" or "Reject" or "Suspend"))throw new RuleError("Unknown review.",400);
-            if(action=="Approve"&&(r.Plate==""||!new[]{"identity","licence","bike"}.All(k=>docs.Any(d=>d.Kind==k))))throw new RuleError("Vehicle registration, identity, licence and current vehicle documents are required.");
+            if(action=="Approve" && MissingApprovalItems(r, docs).Count > 0) return Results.Redirect("/admin/riders?q="+Uri.EscapeDataString(r.Plate));
             r.Approved=action=="Approve";if(!r.Approved)r.Online=false;r.Review=action switch{"Approve"=>"Approved","Reject"=>"Rejected",_=>"Suspended"};r.Reason=reason;
             foreach(var d in docs){d.Status=r.Review;d.Reviewed=DateTime.UtcNow;}Audit(db,ctx.User,r.Review,id.ToString(),reason);return Results.Redirect("/admin/riders");});
         admin.MapGet("/support",SupportPage);

@@ -12,7 +12,7 @@ public static partial class AdminEndpoints
     static IResult DocumentPage(string title, string page, int status = 200) =>
         Results.Content($"""
             <!doctype html><html lang="en"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123c34">
+            <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101f3b">
             <title>{E(title)} · Quetta Ride</title><link rel="icon" type="image/svg+xml" href="/ops-mark.svg">
             <link rel="stylesheet" href="/ops.css"></head><body><a class="skip" href="#content">Skip to content</a>{page}</body></html>
             """, "text/html; charset=utf-8", statusCode: status);
@@ -30,10 +30,9 @@ public static partial class AdminEndpoints
               <div class="login-card">
                 <aside class="login-art" aria-label="Quetta Ride operations">
                   {Brand}
-                  <div class="landscape" aria-hidden="true"><div class="sun"></div><div class="range far"></div><div class="range middle"></div><div class="range near"></div><div class="road"></div></div>
                 </aside>
                 <section class="login-panel">
-                  <div><h1>Staff sign in</h1><p class="lead">Access your Quetta Ride operations account.</p></div>
+                  <div><h1>Staff sign in</h1><p class="lead">Sign in to manage rides and fleet operations.</p></div>
                   {alert}{Form("/admin/login",Token(ctx,af),form,"Sign in")}
                 </section>
               </div>
@@ -51,38 +50,65 @@ public static partial class AdminEndpoints
             nav.Append($"<a href='{href}'{(selected ? " aria-current=page" : "")}>{Icon(symbol)}<span>{E(label)}</span></a>");
         }
         Link("/admin","Overview","signal");
-        void Section(string label,params string[] permissions)
+        void Group(string name,Action links)
         {
-            var modules = StaffAccess.Modules.Where(m=>permissions.Contains(m.Code) && StaffAccess.Has(ctx.User,m.Code)).ToList();
-            if(modules.Count==0) return;
-            nav.Append($"<span class=nav-group>{E(label)}</span>");
-            foreach(var module in modules)
-                Link(module.Url,module.Code=="bookings"?"Dispatch board":module.Label,module.Icon);
+            int start=nav.Length;
+            links();
+            if(start==nav.Length)return;
+            bool open=nav.ToString(start,nav.Length-start).Contains("aria-current=page");
+            nav.Insert(start,$"<details class=nav-section {(open?"open":"")}><summary>{E(name)}</summary>");
+            nav.Append("</details>");
         }
-        Section("Operations","bookings","riders","merchants","orders","commutes","support");
-        Section("Finance","finance","wallet","companies","bonuses","instalments");
-        if (StaffAccess.Has(ctx.User,"finance"))
-            Link("/admin/commission","Rider commission","finance");
-        Section("Configuration","settings","zones","features");
-        if(ctx.User.IsInRole(StaffAccess.Owner))
+        void Module(string code,string? label=null,string? url=null)
         {
-            Link("/admin/access","Administrators","riders");
-            Link("/admin/activity","Staff activity","clock");
-            Link("/admin/operations","Staff & alerts","alerts");
+            if(!StaffAccess.Has(ctx.User,code))return;
+            var m=StaffAccess.Modules.First(x=>x.Code==code);
+            Link(url??m.Url,label??m.Label,m.Icon);
         }
+        Group("Operations",()=>{
+            Module("bookings","Live rides","/admin/dispatch/live");
+            Module("bookings","Completed rides","/admin/dispatch/completed");
+            Module("bookings","Ride requests","/admin/dispatch/requests");
+            Module("bookings","Dispatch board");Module("merchants");Module("orders");Module("commutes");Module("support");
+        });
+        Group("Fleet & Users",()=>{
+            Module("riders","Riders");Module("bookings","Customers","/admin/people/customers");
+            Module("riders","Rider ranks & profiles","/admin/people/riders");
+        });
+        Group("Finance & Pricing",()=>{
+            Module("settings","Fare policy","/admin/pricing");Module("finance","Promos & discounts","/admin/promos");
+            Module("bonuses","Rider targets & rewards","/admin/targets");Module("bonuses");Module("finance");
+            Module("finance","Rider commission","/admin/commission");Module("wallet");Module("companies");Module("instalments");
+        });
+        Group("Analytics & Logs",()=>{
+            if(StaffAccess.Has(ctx.User,"bookings")||StaffAccess.Has(ctx.User,"finance")||StaffAccess.Has(ctx.User,"riders"))
+                Link("/admin/reports","Reports & exports","signal");
+            if(ctx.User.IsInRole(StaffAccess.Owner))Link("/admin/activity","Audit logs","clock");
+        });
+        Group("Configuration",()=>{
+            Module("settings");Module("zones");Module("features");
+            if(ctx.User.IsInRole(StaffAccess.Owner)){
+                Link("/admin/access","Administrators","riders");Link("/admin/operations","Staff & alerts","alerts");
+            }
+        });
         var token = Token(ctx,ctx.RequestServices.GetRequiredService<IAntiforgery>());
         var user = ctx.User.Identity?.Name ?? "Staff";
         var role = Setup.Roles.FirstOrDefault(ctx.User.IsInRole) ?? "Staff";
         role = role switch { StaffAccess.Owner => "Super admin", StaffAccess.Scoped => "Delegated admin", _ => role };
-        var initial = user.Length == 0 ? "Q" : StringInfo.GetNextTextElement(user).ToUpperInvariant();
         return DocumentPage(title,$"""
+            <header class="ops-bar">
+              <button type="button" id="rail-toggle" aria-controls="ops-rail" aria-expanded="true" aria-label="Toggle navigation" title="Toggle navigation"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+              <a class="ops-brand" href="/admin">{Brand}</a>
+              <div class="ops-tools"><div class="ops-themes" role="group" aria-label="Workspace theme"><button type="button" data-choice="white" aria-pressed="true">White</button><button type="button" data-choice="navy" aria-pressed="false">Navy</button></div>
+                <span class="ops-user" title="{E(role)}">{E(user)}</span>
+                <form method="post" action="/admin/logout">{token}<button class="ops-exit" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
+              </div>
+            </header>
             <div class="shell">
-              <aside class="rail"><a class="brand-home" href="/admin">{Brand}</a>
+              <aside class="rail" id="ops-rail">
                 <nav class="navigation" aria-label="Operations">{nav}</nav>
-                <div class="account"><span aria-hidden="true" class="avatar">{E(initial)}</span><div><strong>{E(user)}</strong><small>{E(role)}</small></div>
-                  <form method="post" action="/admin/logout">{token}<button class="signout" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
-                </div>
               </aside>
+              <script src="/admin-shell.js"></script>
               <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div>{action}</header>{body}</main>
             </div>
             """,status);

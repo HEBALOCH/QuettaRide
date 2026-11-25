@@ -14,7 +14,7 @@ public sealed class PublishedVehicleRate
 
 public static class ServicePricing
 {
-    public static readonly string[] Vehicles = ["Bike", "Rickshaw", "Car"];
+    public static readonly string[] Vehicles = ["Bike", "Rickshaw", "Car", "CarBusiness", "Cargo"];
 
     public static string Vehicle(string? value) =>
         Vehicles.Contains(value, StringComparer.Ordinal) ? value! : throw new RuleError("Choose Bike, Rickshaw or Car.", 400);
@@ -23,6 +23,7 @@ public static class ServicePricing
     {
         if (published != null)
             return new(vehicle, published.FareMultiplierBps, published.HourlyRatePaisa, false);
+        if(vehicle is "CarBusiness" or "Cargo" && !config.GetSection("ServicePricing:"+vehicle).Exists())return null;
         var settings = config.GetSection("ServicePricing:" + Vehicle(vehicle));
         var example = !settings.Exists() && config.GetValue<bool>("Development:Simulation");
         if (example)

@@ -18,6 +18,14 @@ public static class MobileEndpoints
         DeliveryBatches.Map(c);
         var p=m.MapGroup("/partner").RequireAuthorization("Partner");
         ManualPayments.Map(p);
+        p.MapPost("/trips/{id:guid}/rating",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{
+            await ServiceControls.Require(db,"Ratings");
+            var trip=await Owned(id,u,db);
+            if(trip.RiderId!=u.Id()||trip.State!="Completed"||req.Stars is <1 or >5||(req.Message?.Length??0)>500)throw new RuleError("Invalid customer rating.",400);
+            var row=await db.Set<CustomerRating>().FindAsync(id);
+            if(row==null){row=new CustomerRating{TripId=id};db.Add(row);}
+            row.Stars=req.Stars;row.Comment=req.Message??"";return Results.NoContent();
+        });
         p.MapGet("/bonuses",(ClaimsPrincipal user,RideDb db)=>PartnerBonuses.Progress(db,user.Id()));
         PartnerTraining.Map(p);
         Instalments.Map(c);

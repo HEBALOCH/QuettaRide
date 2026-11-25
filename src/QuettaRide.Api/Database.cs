@@ -236,6 +236,7 @@ public sealed class RideDb(DbContextOptions<RideDb> options) : IdentityDbContext
     {
         base.OnModelCreating(m);
         Rides.ConfigureBooking(m);
+        Commerce.Configure(m);
         ManualPayments.Configure(m);
         var credentials=m.Entity<CustomerCredential>().ToTable("CustomerCredential");
         credentials.HasKey(x=>x.AccountId);
