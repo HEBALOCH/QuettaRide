@@ -114,7 +114,7 @@ if(localVpsAdmin)app.Use(async(ctx,next)=>{
 app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
-app.MapGet("/test", TestPage.Render);
+app.MapGet("/test", (HttpContext context) => TestPage.Render(context, root));
 // Serve only explicitly named installation packages.
 foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk", "QuettaRide-Customer-Test.apk", "QuettaRide-Rider-Test.apk" })
 {
