@@ -111,7 +111,7 @@ public partial class Home
                 var avatar = Panel(initial, 0, 20);
                 avatar.WidthRequest = avatar.HeightRequest = 40;
                 avatar.VerticalOptions = LayoutOptions.Center;
-                avatar.SetAppThemeColor(BackgroundColorProperty, C("#E5F0DE"), C("#304D3C"));
+                avatar.SetAppThemeColor(BackgroundColorProperty, C("#dee5f0"), C("#303c4d"));
                 AutomationProperties.SetIsInAccessibleTree(avatar, false);
                 var heading = Copy(name, 21, true);
                 SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);

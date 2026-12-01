@@ -12,7 +12,9 @@ public partial class Home
     string VehicleName(string type) => type switch
     {
         "Parcel" => L("Parcel","پارسل"),
-        "Car" => L("Car","کار"),
+        "CarBusiness" => L("Car – Business","بزنس کار"),
+        "Cargo" => L("Cargo","کارگو"),
+        "Car" => L("Car – Economic","کار"),
         "Rickshaw" => L("Rickshaw","رکشہ"),
         _ => L("Bike","موٹر سائیکل")
     };

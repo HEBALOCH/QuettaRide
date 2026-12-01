@@ -17,7 +17,7 @@ public partial class Home
         if(service=="Parcel")_ = ParcelBooking();
         if(otherPassenger && service=="Ride" && (passengerName.Trim().Length==0 || passengerPhone.Trim().Length==0))
             throw new InvalidOperationException(L("Enter the passenger’s name and mobile number.","مسافر کا نام اور موبائل نمبر درج کریں۔"));
-        estimate=await api.Call("customer/quotes",new{pickup,destination,vehicleType=vehicle,serviceType=service});
+        estimate=await api.Call("customer/quotes",new{pickup,destination,vehicleType=vehicle,serviceType=service,promoCode=service=="Ride"?bookingPromo:null});
         offeredFarePaisa=null;
         await LoadAvailability();
         companies=FeatureOn("Company")?await api.Call("customer/companies"):new JsonArray();billingCompanyId=null;

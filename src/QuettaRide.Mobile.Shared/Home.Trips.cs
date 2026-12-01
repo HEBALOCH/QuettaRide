@@ -22,6 +22,8 @@ public partial class Home
     void RiderHome()
     {
         bool online = profile?["online"]?.GetValue<bool>() == true;
+        if (FeatureOn("Bonus"))
+            Link(L("Targets & bonuses","اہداف اور بونس"),L("Weekly target and earnings","ہفتہ وار ہدف اور آمدنی"),BonusProgress,"service_wallet");
         if (profile?["commissionBlocked"]?.GetValue<bool>()==true)
             Link(L("Clear commission dues","کمیشن کے واجبات ادا کریں"),
                 L("New ride requests are paused","نئی رائیڈز عارضی طور پر بند ہیں"),CommissionAccount,"service_wallet");
@@ -33,7 +35,7 @@ public partial class Home
              Caption(string.Join(" · ", new[] { ReviewLabel(profile.Str("review")), profile.Str("plate") }
                  .Where(value => value.Length > 0))));
 
-        if (online || approved)
+        if (online || (approved && profile?["commissionBlocked"]?.GetValue<bool>() != true))
         {
             Button(online ? L("Go offline", "آف لائن جائیں") : L("Go online", "آن لائن جائیں"), async () =>
             {
@@ -47,7 +49,7 @@ public partial class Home
                 await Dashboard();
             }, secondary: online);
         }
-        else
+        else if (!approved)
         {
             Link(L("Rider verification", "رائیڈر کی تصدیق"), L("View your documents and review status", "اپنی دستاویزات اور تصدیق کی کیفیت دیکھیں"), Account, "service_verify");
         }
@@ -81,9 +83,26 @@ public partial class Home
         Route(offer);
         Approach(offer);
         var remaining = DateTimeOffset.Parse(offer.Str("expires")) - DateTimeOffset.Parse(offer.Str("serverTime"));
-        var seconds = Math.Max(0, (int)remaining.TotalSeconds);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        int SecondsLeft() => Math.Max(0, (int)Math.Ceiling((remaining - elapsed.Elapsed).TotalSeconds));
+        var countdown = Copy("", 16, true);
+        var actions = new List<Button>();
+        void UpdateCountdown()
+        {
+            var seconds = SecondsLeft();
+            countdown.Text = seconds > 0
+                ? L("Respond within ", "جواب دینے کا وقت ") + seconds + L(" sec", " سیکنڈ")
+                : L("Offer expired", "پیشکش کی مدت ختم ہو گئی");
+            if (seconds == 0)
+                foreach (var action in actions) action.IsEnabled = false;
+        }
+        var timer = Dispatcher.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(1);
+        timer.Tick += (_, _) => { UpdateCountdown(); if (SecondsLeft() == 0) timer.Stop(); };
+        countdown.Loaded += (_, _) => { UpdateCountdown(); if (SecondsLeft() > 0) timer.Start(); };
+        countdown.Unloaded += (_, _) => timer.Stop();
         var net = (offer.Num("fare") - offer.Num("commission")) / 100;
-        Card(Stat(L("Offer expires in", "پیشکش کی باقی مدت"), seconds + L(" sec", " سیکنڈ")),
+        Card(countdown,
              Stat(L("Distance to pickup", "روانگی تک فاصلہ"), $"{offer.Num("pickupKm"):0.0}" + L(" km", " کلومیٹر")),
              Stat(L("Commission", "کمیشن"), offer.Money("commission")),
              Stat(L("Your net fare", "آپ کا خالص کرایہ"), $"PKR {net:0.##}"));
@@ -99,19 +118,20 @@ public partial class Home
             {
                 Notice(L("Response sent. Waiting for the customer to choose a rider.",
                     "جواب بھیج دیا گیا ہے۔ مسافر کے رائیڈر منتخب کرنے کا انتظار ہے۔"));
-                Button(L("Withdraw my response", "اپنا جواب واپس لیں"), () => Respond(false), secondary: true);
+                actions.Add(Button(L("Withdraw my response", "اپنا جواب واپس لیں"), () => Respond(false), secondary: true));
             }
             else
             {
-                Button(L("Offer this ride", "یہ سفر پیش کریں"), () => Respond(true));
-                Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true);
+                actions.Add(Button(L("Offer this ride", "یہ سفر پیش کریں"), () => Respond(true)));
+                actions.Add(Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true));
             }
         }
         else
         {
-            Button(L("Accept offer", "پیشکش قبول کریں"), () => Respond(true));
-            Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true);
+            actions.Add(Button(L("Accept offer", "پیشکش قبول کریں"), () => Respond(true)));
+            actions.Add(Button(L("Decline", "مسترد کریں"), () => Respond(false), secondary: true));
         }
+        UpdateCountdown();
     }
 
     async Task Earnings()
@@ -165,6 +185,8 @@ public partial class Home
         var quote = ride["quote"]!;
         var id = ride.Str("id");
         var state = ride.Str("state");
+        if (state is "InProgress" or "Completed" && ride["quote"] is JsonNode fareQuote && fareQuote.Str("serviceType") == "Ride")
+            TripPaymentSummary(ride, fareQuote);
         if(state is "Cancelled" or "NoRiderFound"){
             Card(Stat(L("Trip amount due","سفر کی واجب الادا رقم"),"PKR 0"),Caption(quote.Str("pickup")+" → "+quote.Str("destination")));
             if(!Partner && CustomerSelects(ride) && state=="NoRiderFound")SearchEnded(ride);
@@ -307,6 +329,22 @@ public partial class Home
         else await Dashboard();
     }
 
+    void TripPaymentSummary(JsonNode ride, JsonNode quote)
+    {
+        var rows = new List<View> { Stat(L("Customer pays", "مسافر کا کرایہ"), quote.Money("fare")) };
+        string method = ride["manualPayment"].Str("method");
+        if (method.Length == 0) method = ride["payment"].Str("method");
+        if (method.Length == 0) method = ride.Str("paymentChoice");
+        if (method.Length > 0) rows.Add(Stat(L("Payment method", "ادائیگی کا طریقہ"), PaymentLabel(method)));
+        if (Partner)
+        {
+            long net = (long)quote.Num("fare") - (long)quote.Num("commission");
+            rows.Add(Stat(L("Platform commission", "پلیٹ فارم کمیشن"), quote.Money("commission")));
+            rows.Add(Stat(L("Rider earns", "رائیڈر کی آمدنی"), $"PKR {net / 100m:0.##}"));
+        }
+        Card(rows.ToArray());
+    }
+
     void Receipt(JsonNode ride)
     {
         var id = ride.Str("id");
@@ -362,7 +400,7 @@ public partial class Home
               Notice(L("Awaiting payment confirmation", "ادائیگی کی تصدیق باقی ہے"));
         }
 
-        if (!Partner)RatingForm(id);
+        RatingForm(id);
     }
 
     string TripDate(string raw)
@@ -384,6 +422,7 @@ public partial class Home
         historyPage = page;
         Start("history", L("Trip history", "سفر کی تفصیل"));
         if (rows.Count == 0) Notice(L("Your completed trips and cash receipts will appear here.", "آپ کے مکمل شدہ سفر اور نقد رسیدیں یہاں نظر آئیں گی۔"));
+        if (rows.Count == 0) Button(Partner ? L("Open rider dashboard", "رائیڈر ڈیش بورڈ کھولیں") : L("Book a ride", "سواری بک کریں"), () => Dashboard());
         foreach (var ride in rows.OfType<JsonNode>())
         {
             var route = ride.Str("pickup") + (ur ? " ← " : " → ") + ride.Str("destination");
@@ -438,7 +477,7 @@ public partial class Home
             Button? vehicleChoice=null;
             vehicleChoice=ActionButton(VehicleName(profileVehicle),async ()=>
             {
-                var selected=await SelectOption(L("Choose your vehicle","اپنی گاڑی منتخب کریں"),["Bike","Rickshaw","Car"],VehicleName);
+                var selected=await SelectOption(L("Choose your vehicle","اپنی گاڑی منتخب کریں"),["Bike","Rickshaw","Car","CarBusiness","Cargo"],VehicleName);
                 if(selected!=null){profileVehicle=selected;vehicleChoice!.Text=VehicleName(selected);}
             },true);
             Section(L("Registered vehicle","رجسٹرڈ گاڑی"));
@@ -459,6 +498,7 @@ public partial class Home
             var review = Stat(L("Review status", "تصدیق کی کیفیت"), ReviewLabel(profile.Str("review")));
             if (profile.Str("reason").Length > 0) Card(review, Caption(profile.Str("reason")));
             else Card(review);
+            Body.Add(Caption(L("Approval requires a vehicle registration number, identity document, driving licence and vehicle document.", "منظوری کے لیے گاڑی کا رجسٹریشن نمبر، شناختی دستاویز، ڈرائیونگ لائسنس اور گاڑی کی دستاویز درکار ہیں۔")));
             Body.Add(Caption(L("Upload a JPEG or PNG up to 5 MB per file.", "ہر فائل ۵ ایم بی تک، جے پیگ یا پی این جی میں جمع کریں۔")));
             foreach (var (kind, title) in new[] { ("identity", L("Identity document", "شناختی دستاویز")),
                 ("licence", L("Driving licence", "ڈرائیونگ لائسنس")), ("bike", L("Vehicle registration document", "گاڑی کی رجسٹریشن کی دستاویز")),
@@ -538,7 +578,7 @@ public partial class Home
         Tracking.Set(false);
         api.Clear();
         ClearParcel();
-        phone = note = fingerprint = "";
+        phone = note = fingerprint = bookingPromo = "";
         vehicle="Bike";service="Ride";rentalHours=2;nearby=null;ClearParcel();
         profile = trip = pickup = destination = estimate = null;
         enteredPin = pinTrip = photoKey = null;

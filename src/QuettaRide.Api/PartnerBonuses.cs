@@ -48,13 +48,15 @@ public static class PartnerBonuses
     {
         var start = WeekStart(DateTime.UtcNow);
         var program = await db.Set<BonusProgram>().SingleOrDefaultAsync(x=>x.WeekStartUtc==start);
+        var next = await db.Set<BonusProgram>().Where(x=>x.WeekStartUtc>start).OrderBy(x=>x.WeekStartUtc).FirstOrDefaultAsync();
+        var upcoming = next==null ? null : new { week=Monday(next),next.RequiredTrips,next.RewardPaisa };
         var receipts = await db.Set<WalletEntry>().Where(x=>x.AccountId==partner && x.Kind=="Bonus" && x.State=="Posted")
             .OrderByDescending(x=>x.Created).Take(12).Select(x=>new{x.Amount,x.Created,x.Reference}).ToListAsync();
-        if (program==null) return new { program=(object?)null, receipts };
+        if (program==null) return new { program=(object?)null, upcoming, receipts };
         var operation = Operation(program,partner);
         var posted = await db.Set<WalletEntry>().AnyAsync(x=>x.AccountId==partner && x.Operation==operation && x.State=="Posted");
         var completed = await PaidTrips(db,program).CountAsync(t=>t.RiderId==partner);
-        return new { program=new { week=Monday(program),program.RequiredTrips,program.RewardPaisa,completed,posted }, receipts };
+        return new { program=new { week=Monday(program),program.RequiredTrips,program.RewardPaisa,completed,posted }, upcoming, receipts };
     }
 
     public static async Task<bool> Post(RideDb db, BonusProgram program, Guid partner)

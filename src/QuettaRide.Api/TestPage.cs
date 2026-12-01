@@ -14,17 +14,17 @@ internal static class TestPage
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Test a ride · Quetta Ride</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f5f6ef;color:#15362f;font:1rem/1.55 "Segoe UI",Roboto,sans-serif}
-header{background:#123d34;color:#fff;border-bottom:4px solid #edb34f}header div,main{max-width:54rem;margin:auto;padding:1rem 1.25rem}
+*{box-sizing:border-box}body{margin:0;background:#f5f6ef;color:#152236;font:1rem/1.55 "Segoe UI",Roboto,sans-serif}
+header{background:#12233d;color:#fff;border-bottom:4px solid #edb34f}header div,main{max-width:54rem;margin:auto;padding:1rem 1.25rem}
 header div{display:flex;align-items:center;gap:.6rem;font-size:1.18rem;font-weight:720}header span{color:#ffc971}
 main{padding-block:2rem 3rem}h1,h2,p{margin:0 0 .65rem}h1{font-size:clamp(2.1rem,6vw,3.4rem);letter-spacing:-.045em;line-height:1.1}
 h2{font-size:1.35rem;line-height:1.25}section{margin-top:1.6rem}.apps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
-article,.guide{background:#fff;border:1px solid #ccd9ce;border-radius:16px;padding:1.25rem}
+article,.guide{background:#fff;border:1px solid #cad1db;border-radius:16px;padding:1.25rem}
 article{display:flex;flex-direction:column}article p{flex:1}a,button,input{font:inherit}a,button{font-weight:650}
-a{display:block;text-align:center;background:#00665a;color:white;text-decoration:none;border-radius:9px;padding:.7rem}
-a:hover{background:#004c43}button{background:#e2f0e7;border:1px solid #a1bbaf;color:#133e34;border-radius:8px;cursor:pointer;padding:.55rem .8rem}
-label{display:block;font-size:.91rem;font-weight:650;margin:.9rem 0 .35rem}.field{display:flex;gap:.4rem}input{min-width:0;width:100%;border:1px solid #a1bbaf;border-radius:8px;padding:.45rem;font-family:monospace}
-.guide ol{padding-left:1.4rem;margin-bottom:0}.guide li+li{margin-top:.55rem}#status{min-height:1.6em;color:#38594d;margin-top:1rem}
+a{display:block;text-align:center;background:#0a2b5c;color:white;text-decoration:none;border-radius:9px;padding:.7rem}
+a:hover{background:#082044}button{background:#e2e8f0;border:1px solid #9fabbd;color:#13243e;border-radius:8px;cursor:pointer;padding:.55rem .8rem}
+label{display:block;font-size:.91rem;font-weight:650;margin:.9rem 0 .35rem}.field{display:flex;gap:.4rem}input{min-width:0;width:100%;border:1px solid #9fabbd;border-radius:8px;padding:.45rem;font-family:monospace}
+.guide ol{padding-left:1.4rem;margin-bottom:0}.guide li+li{margin-top:.55rem}#status{min-height:1.6em;color:#384559;margin-top:1rem}
 :focus-visible{outline:3px solid #a45707;outline-offset:3px}[hidden]{display:none!important}
 </style></head><body><header><div><span aria-hidden="true">◆</span> Quetta Ride</div></header>
 <main><h1>Test a ride together</h1><p>Choose a role on each Android phone. You can test from different cities using the simulated pickup in Quetta.</p>

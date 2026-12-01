@@ -19,7 +19,7 @@ def check_bonuses(api, admin, customer, riders, route, location, poll):
     def progress():
         return api("partner/bonuses", token=riders[0])[1]
 
-    assert progress() == {"program":None, "receipts":[]}
+    assert progress() == {"program":None, "upcoming":None, "receipts":[]}
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=5))).date()
     monday = (today - dt.timedelta(days=today.weekday())).isoformat()
     fields = {"week":monday, "threshold":"1", "reward":"125.75"}
@@ -28,6 +28,10 @@ def check_bonuses(api, admin, customer, riders, route, location, poll):
     admin.page("/admin/bonuses", fields, 409)
     index = admin.page("/admin/bonuses")
     url, = re.findall(r"href='(/admin/bonuses/[a-f0-9-]+)'", index)
+    admin.page(url)
+    admin.page(url+"/edit", {"threshold":"2","reward":"130"}, 302)
+    assert progress()["program"]["requiredTrips"] == 2 and progress()["program"]["rewardPaisa"] == 13000
+    admin.page(url+"/edit", fields, 302)
     assert progress()["program"] == {"week":monday,"requiredTrips":1,"rewardPaisa":12575,"completed":0,"posted":False}
     check_corporate(api,admin,customer,riders,route,location,poll)
     assert progress()["program"]["completed"] == 0
@@ -58,7 +62,11 @@ def check_bonuses(api, admin, customer, riders, route, location, poll):
     result = progress()
     assert result["program"]["posted"] and len(result["receipts"]) == 1 and result["receipts"][0]["amount"] == 12575
     assert api("wallet",token=riders[0])[1]["available"] == before + 12575
+    admin.page(url+"/edit", {"threshold":"2","reward":"130"}, 409)
     assert api("partner/bonuses",token=riders[1])[1]["receipts"] == []
+    next_monday = (dt.date.fromisoformat(monday) + dt.timedelta(days=7)).isoformat()
+    admin.page("/admin/bonuses", dict(fields, week=next_monday, threshold="3"), 302)
+    assert progress()["upcoming"] == {"week":next_monday,"requiredTrips":3,"rewardPaisa":12575}
     print("PASS: opt-in weekly program, PKR threshold, invoice and underpayment exclusions, partner progress, idempotent wallet award.")
 
 

@@ -80,7 +80,7 @@ internal static class BookingMap
         var expand = new Button {
             Text=urdu ? "پورا نقشہ" : "Full map", FontSize=12, Padding=new Thickness(9,0),
             Margin=new Thickness(6), HeightRequest=39, MinimumHeightRequest=39,
-            BackgroundColor=Colors.White, TextColor=Color.FromArgb("#174438"),
+            BackgroundColor=Colors.White, TextColor=Color.FromArgb("#172944"),
             HorizontalOptions=LayoutOptions.Start, VerticalOptions=LayoutOptions.Start,
         };
         var container = new Grid { HeightRequest=240, FlowDirection=FlowDirection.LeftToRight };
@@ -139,10 +139,10 @@ internal static class BookingMap
     {
         var details=new VerticalStackLayout {Spacing=4,IsVisible=false,Padding=new Thickness(16,3,16,13)};
         foreach(var (label,point) in new[]{(urdu?"پک اپ":"Pickup",pickup),(urdu?"منزل":"Destination",drop)})
-            details.Add(new Label {Text=label+" · "+point.Str("name"),FontSize=16,TextColor=Color.FromArgb("#173E32")});
+            details.Add(new Label {Text=label+" · "+point.Str("name"),FontSize=16,TextColor=Color.FromArgb("#17273e")});
         var sheet=new VerticalStackLayout{BackgroundColor=Color.FromArgb("#FFF8EB")};
         var toggle=new Button{Text=urdu?"سفر کی تفصیل":"Show trip stops",MinimumHeightRequest=48,
-            BackgroundColor=Colors.Transparent,TextColor=Color.FromArgb("#174B39"),TextTransform=TextTransform.None};
+            BackgroundColor=Colors.Transparent,TextColor=Color.FromArgb("#172c4b"),TextTransform=TextTransform.None};
         bool open=false;
         toggle.Clicked+=(_,_)=>{
             open=!open;

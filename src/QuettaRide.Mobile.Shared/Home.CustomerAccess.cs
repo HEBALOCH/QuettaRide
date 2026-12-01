@@ -2,12 +2,22 @@ namespace QuettaRide.Mobile;
 
 public partial class Home
 {
-    Entry CustomerNumber()
+    Entry MobileNumberField()
     {
         var number = Field(L("Mobile number", "موبائل نمبر"), phone, Keyboard.Telephone);
         number.Placeholder = "03XX XXXXXXX";
         number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
         return number;
+    }
+
+    string ReadMobileNumber(Entry field)
+    {
+        var value = System.Text.RegularExpressions.Regex.Replace(field.Text ?? "", @"[\s()-]", "");
+        if (value.StartsWith("03")) value = "+92" + value[1..];
+        if (value.StartsWith("923")) value = "+" + value;
+        if (System.Text.RegularExpressions.Regex.IsMatch(value, @"^\+923[0-9]{9}$")) return value;
+        field.Focus();
+        throw new Exception(L("Enter a Pakistani mobile number, for example 0300 1234567.", "پاکستانی موبائل نمبر درج کریں، مثلاً 0300 1234567۔"));
     }
 
     Entry CustomerPassword(string label)
@@ -30,7 +40,7 @@ public partial class Home
         var title = signup ? L("Sign up", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں");
         Start(signup ? "signup" : "login", title);
         if (!signup) WelcomeScene();
-        var number = CustomerNumber();
+        var number = MobileNumberField();
         var password = CustomerPassword(L("Password", "پاس ورڈ"));
         if (signup) Text(L("Use at least 8 characters.", "کم از کم 8 حروف استعمال کریں۔"), 14);
         number.ReturnType = ReturnType.Next;
@@ -38,7 +48,7 @@ public partial class Home
 
         async Task Submit()
         {
-            if (string.IsNullOrWhiteSpace(phone)) { number.Focus(); throw new Exception(L("Enter your mobile number.", "اپنا موبائل نمبر درج کریں۔")); }
+            phone = ReadMobileNumber(number);
             var value = signup ? ReadNewPassword(password) : password.Text ?? "";
             if (value.Length == 0) { password.Focus(); throw new Exception(L("Enter your password.", "اپنا پاس ورڈ درج کریں۔")); }
             if (showConnection && serverDraft.Length > 0) api.SetAddress(serverDraft);
@@ -109,10 +119,11 @@ public partial class Home
         }
         else
         {
-            CustomerNumber();
+            var number = MobileNumberField();
             var email = Field(L("Recovery email", "اکاؤنٹ بحالی کی ای میل"), keyboard: Keyboard.Email);
             Button(L("Send reset code", "کوڈ بھیجیں"), async () =>
             {
+                phone = ReadMobileNumber(number);
                 await api.Call("auth/customer/recovery", new { phone, email = email.Text ?? "" });
                 CustomerRecovery(true);
             });

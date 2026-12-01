@@ -224,12 +224,23 @@ def journey(folder):
             _, places=api("places?q=",token=customer)
             route={"pickup":places[0],"destination":places[1]}
             api("customer/quotes",dict(route,destination={"lat":0,"lng":0,"name":"Outside"}),customer,ok=(422,))
+            admin.page("/admin/promos")
+            admin.page("/admin/promos", {"code":"JOURNEY10","kind":"Fixed","expiry":str(dt.date.today()+dt.timedelta(days=2)),
+                "limit":1,"value":10,"minimum":0,"cap":0,"active":"on"},302)
             def book(guest=False):
                 _, q=api("customer/quotes",route,customer)
                 b={"quoteId":q["id"],"operation":str(uuid.uuid4()),"note":"Station gate"}
+                if guest:
+                    full = q["fare"]
+                    _, q = api("customer/quotes", dict(route, promoCode="JOURNEY10"), customer)
+                    assert q["fare"] == full - 1000
+                    b.update(quoteId=q["id"], offeredFarePaisa=q["fare"]+500)
                 if guest:b["passenger"]={"name":"Family passenger","phone":"03012345678"}
                 results=parallel([lambda:api("customer/book",b,customer)[1] for _ in range(2)])
                 assert results[0]["id"]==results[1]["id"]
+                if guest:
+                    q = api("trips/"+results[0]["id"],token=customer)[1]["quote"]
+                    assert q["fare"] == full - 1000 + 500
                 return results[0]["id"],q
             def offers():
                 o=[api("partner/offers",token=r)[1] for r in riders]
@@ -262,6 +273,12 @@ def journey(folder):
             assert api("active",token=rider)[1]["trip"]["id"]==trip
             assert api(path,token=rider)[1]["pin"] is None
             api(path,token=loser,ok=(404,))
+            restart()
+            for token in (customer, rider):
+                active = api("active",token=token)[1]["trip"]
+                assert active["id"] == trip and active["state"] == "Assigned"
+                snapshot = api(path,token=token)[1]["quote"]
+                assert all(snapshot[k] == q[k] for k in ("pickup","destination","pickLat","pickLng","dropLat","dropLng","fare"))
             family=api(path,token=rider)[1]
             assert family["passengerName"]=="Family passenger" and family["passengerPhone"].endswith("3012345678")
             api(farePath,{"version":2,"fare":first+500},customer,ok=(409,))
@@ -286,7 +303,9 @@ def journey(folder):
             receipt=api(path,token=customer)[1]
             assert not api(chat,token=customer)[1]["canSend"]
             api(chat,{"operation":str(uuid.uuid4()),"text":"Trip ended"},customer,ok=(409,))
-            assert receipt["cash"]["collected"]==q["fare"]
+            partner_receipt = api(path,token=rider)[1]
+            assert partner_receipt["quote"]["fare"] == receipt["quote"]["fare"] == q["fare"]
+            assert partner_receipt["cash"]["collected"] == receipt["cash"]["collected"] == q["fare"]
             assert api("partner/earnings",token=rider)[1]["due"]==q["commission"]
             _, ticket=api(path+"/support",{"message":"Please check this receipt"},customer)
             api("customer/"+path+"/rating",{"stars":5,"message":"Good"},customer)
@@ -316,6 +335,7 @@ def journey(folder):
             trip,_=book(); os2=poll(offers);path="trips/"+trip
             raced=parallel([lambda:api(path,{"action":"cancel","reason":"Changed plans"},customer),lambda:accept(riders[0],os2[0][0])])
             assert api(path,token=customer)[1]["state"]=="Cancelled"
+            assert all(item["id"] != trip for item in api("history?page=0",token=customer)[1])
             assert api("active",token=riders[0])[1]["trip"] is None
             # Only the timeout scenario needs accelerated deadlines. Refresh GPS after process startup.
             restart(Dispatch__OfferSeconds="9", Dispatch__PickupSeconds="15", Dispatch__SearchSeconds="12")

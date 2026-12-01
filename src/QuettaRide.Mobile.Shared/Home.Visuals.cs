@@ -65,7 +65,7 @@ public partial class Home
         title.VerticalOptions = LayoutOptions.End;
         var art = new Image { Source = "quetta_street.jpg", Aspect = Aspect.AspectFill, HeightRequest = 164 };
         var scene = new Grid { MinimumHeightRequest = 164, IsClippedToBounds = true,
-            BackgroundColor = C("#153D34") };
+            BackgroundColor = C("#15253d") };
         scene.Add(art);
         scene.Add(new BoxView { InputTransparent = true, Background = new LinearGradientBrush(
             new GradientStopCollection { new GradientStop(Colors.Transparent, 0), new GradientStop(C("#20132B21"), .34f),
@@ -91,7 +91,7 @@ public partial class Home
 
     static string VehicleArt(string type) => type switch
     {
-        "Bike" => "vehicle_bike", "Rickshaw" => "vehicle_rickshaw", "Car" => "vehicle_car", _ => ""
+        "Bike" => "vehicle_bike", "Rickshaw" => "vehicle_rickshaw", "Car" or "CarBusiness" => "vehicle_car", "Cargo" => "service_parcel", _ => ""
     };
 
     static Image VehiclePicture(string type, double height) => new()
@@ -116,7 +116,10 @@ public partial class Home
             row.Add(image, 1, 0);
         }
         var card = Panel(row);
-        if (online) card.SetAppThemeColor(BackgroundColorProperty, C("#E5EFE2"), C("#284838"));
+        card.Padding = new Thickness(18, 16);
+        card.SetAppThemeColor(BackgroundColorProperty, C(online ? "#E5F0FF" : "#F0F3F8"), C(online ? "#183457" : "#222D40"));
+        card.SetAppTheme<Brush>(Border.StrokeProperty,
+            new SolidColorBrush(C(online ? "#94B9E9" : "#CFD8E6")), new SolidColorBrush(C(online ? "#486F9E" : "#435166")));
         Body.Add(card);
     }
 
@@ -127,10 +130,10 @@ public partial class Home
         var row = new Grid { ColumnSpacing = 12, ColumnDefinitions =
             { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) } };
         var signal = new Grid { WidthRequest = 44, HeightRequest = 44, VerticalOptions = LayoutOptions.Center };
-        var ring = new Ellipse { Stroke = C("#64A486"), StrokeThickness = 2, WidthRequest = 36, HeightRequest = 36,
+        var ring = new Ellipse { Stroke = C("#647ea4"), StrokeThickness = 2, WidthRequest = 36, HeightRequest = 36,
             VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center };
         signal.Add(ring);
-        signal.Add(new Ellipse { Fill = C("#398565"), HeightRequest = 12, WidthRequest = 12,
+        signal.Add(new Ellipse { Fill = C("#395785"), HeightRequest = 12, WidthRequest = 12,
             HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center });
         AutomationProperties.SetIsInAccessibleTree(signal, false);
         row.Add(signal);
@@ -169,7 +172,7 @@ public partial class Home
             stack.Add(label);
             var indicator = new BoxView { HeightRequest = 3, WidthRequest = 18, CornerRadius = 2,
                 HorizontalOptions = LayoutOptions.Center, Opacity = selected ? 1 : 0 };
-            indicator.SetAppThemeColor(BoxView.ColorProperty, C("#23735C"), C("#B8DEB9"));
+            indicator.SetAppThemeColor(BoxView.ColorProperty, C("#234373"), C("#b8c7de"));
             stack.Add(indicator);
             var content = new Grid();
             AutomationProperties.SetIsInAccessibleTree(stack, false);
@@ -186,8 +189,8 @@ public partial class Home
             tile.StrokeThickness = selected ? 2 : 1;
             if (selected)
             {
-                tile.SetAppThemeColor(BackgroundColorProperty, C("#E9F1E6"), C("#29483B"));
-                tile.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#39755F")), new SolidColorBrush(C("#A8D3AC")));
+                tile.SetAppThemeColor(BackgroundColorProperty, C("#e6eaf1"), C("#293548"));
+                tile.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#395175")), new SolidColorBrush(C("#a8b9d3")));
             }
             grid.Add(tile, column, 0);
         }
@@ -214,7 +217,7 @@ public partial class Home
             void Rail(int column, bool reached)
             {
                 var rail = new BoxView { HeightRequest = 2, VerticalOptions = LayoutOptions.Center };
-                rail.SetAppThemeColor(BoxView.ColorProperty, C(reached ? "#327A5F" : "#CAD6CC"), C(reached ? "#A8D4B6" : "#44594F"));
+                rail.SetAppThemeColor(BoxView.ColorProperty, C(reached ? "#324f7a" : "#c8ced8"), C(reached ? "#a8bad4" : "#404c5d"));
                 track.Add(rail, column);
             }
             if (i > 0) Rail(0, i <= current);
@@ -222,10 +225,10 @@ public partial class Home
             var dot = new Border { WidthRequest = i == current ? 17 : 10, HeightRequest = i == current ? 17 : 10,
                 HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center,
                 StrokeShape = new Ellipse(), StrokeThickness = 2 };
-            dot.SetAppThemeColor(BackgroundColorProperty, C(i == current ? "#F4C36A" : i < current ? "#327A5F" : "#FFFFFF"),
-                C(i == current ? "#F4C36A" : i < current ? "#A8D4B6" : "#192D26"));
-            dot.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C(i <= current ? "#28674F" : "#A4B3A8")),
-                new SolidColorBrush(C(i <= current ? "#A8D4B6" : "#698174")));
+            dot.SetAppThemeColor(BackgroundColorProperty, C(i == current ? "#F4C36A" : i < current ? "#324f7a" : "#FFFFFF"),
+                C(i == current ? "#F4C36A" : i < current ? "#a8bad4" : "#19212d"));
+            dot.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C(i <= current ? "#284167" : "#9ca8bb")),
+                new SolidColorBrush(C(i <= current ? "#a8bad4" : "#60718a")));
             track.Add(dot);
             Grid.SetColumnSpan(dot, 2);
             if (i == current && changed)

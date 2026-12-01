@@ -1,6 +1,6 @@
-#aim{position:absolute;inset:50% auto auto 50%;width:19px;height:19px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;outline:2px solid #285b48;pointer-events:none}
-#aim:after{content:"";position:absolute;inset:5px;border-radius:50%;background:#224f3d}
-#centerPin{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);padding:0 18px;height:46px;border-radius:23px;background:#174e3d;color:white;border:2px solid white;box-shadow:0 2px 8px #19392b42;font:600 15px system-ui;white-space:nowrap}
-#followRider{position:absolute;left:8px;bottom:41px;background:#fffaf0;color:#174e3d;border:1px solid #839c89;border-radius:18px;padding:0 13px;min-height:44px;font:600 13px system-ui}
+#aim{position:absolute;inset:50% auto auto 50%;width:19px;height:19px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;outline:2px solid #283c5b;pointer-events:none}
+#aim:after{content:"";position:absolute;inset:5px;border-radius:50%;background:#22344f}
+#centerPin{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);padding:0 18px;height:46px;border-radius:23px;background:#172d4e;color:white;border:2px solid white;box-shadow:0 2px 8px #19392b42;font:600 15px system-ui;white-space:nowrap}
+#followRider{position:absolute;left:8px;bottom:41px;background:#fffaf0;color:#172d4e;border:1px solid #7b8ba4;border-radius:18px;padding:0 13px;min-height:44px;font:600 13px system-ui}
 .rider .vehicleMark{display:block;width:18px;height:18px;color:white;flex:0 0 auto}
 .drop .badge{border-radius:5px}

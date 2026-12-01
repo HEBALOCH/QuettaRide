@@ -21,7 +21,7 @@ const zoneShapes = (() => {
                     const [x,y] = project(p.lat,p.lng);
                     return [x*size-left,y*size-top];
                 });
-                const road = s.kind === 'Road', color = s.kind === 'Territory' ? '#087357' : '#b3152a';
+                const road = s.kind === 'Road', color = s.kind === 'Territory' ? '#0c346f' : '#b3152a';
                 const geom = svgNode(road ? 'polyline' : 'polygon');
                 geom.setAttribute('points',xy.map(pair=>pair.join(',')).join(' '));
                 geom.setAttribute('fill',road?'none':color);
@@ -38,7 +38,7 @@ const zoneShapes = (() => {
                     dot.setAttribute('stroke-width',2);nodes.push(dot);
                     const number=svgNode('text');number.setAttribute('x',x);number.setAttribute('y',y+3.5);
                     number.setAttribute('text-anchor','middle');number.setAttribute('font-size','10');
-                    number.setAttribute('fill','#202e28');number.textContent=String(i+1);nodes.push(number);
+                    number.setAttribute('fill','#20262e');number.textContent=String(i+1);nodes.push(number);
                 }
             }
             document.querySelector('#boundaries').replaceChildren(...nodes);

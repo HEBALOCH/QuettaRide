@@ -3,23 +3,23 @@
 <title>Quetta Ride map</title>
 <style>
 *{box-sizing:border-box}html,body,#map{height:100%;margin:0;overflow:hidden}body,button{font:15px system-ui,sans-serif}
-#map{position:relative;background:#e7edeb;touch-action:none;user-select:none}#tiles img{position:absolute;width:256px;height:256px;pointer-events:none}
-.marker{position:absolute;transform:translate(-50%,-100%);padding:3px 7px;border:2px solid white;border-radius:12px 12px 12px 2px;background:#00695c;color:white;font-weight:650;white-space:nowrap;box-shadow:0 1px 4px #0006;pointer-events:none}
+#map{position:relative;background:#e6e9ee;touch-action:none;user-select:none}#tiles img{position:absolute;width:256px;height:256px;pointer-events:none}
+.marker{position:absolute;transform:translate(-50%,-100%);padding:3px 7px;border:2px solid white;border-radius:12px 12px 12px 2px;background:#184880;color:white;font-weight:650;white-space:nowrap;box-shadow:0 1px 4px #0006;pointer-events:none}
 .drop{background:#824012}.rider{background:#234b80}.selected{background:#662f70}
-nav{position:absolute;top:6px;right:6px;display:flex;gap:3px}button{min-width:40px;height:39px;border:1px solid #9bb1aa;border-radius:6px;background:white;color:#174438;font-weight:bold}
-footer,#notice{position:absolute;background:#fffffff2;color:#20342c;font-size:11px;padding:2px 5px}footer{bottom:0;right:0}a{color:inherit}#notice{bottom:18px;left:3px}
-html{color-scheme:light}#map{background-color:#e9eee7;background-image:linear-gradient(#dbe4db 1px,transparent 1px),linear-gradient(90deg,#dbe4db 1px,transparent 1px);background-size:38px 38px}
+nav{position:absolute;top:6px;right:6px;display:flex;gap:3px}button{min-width:40px;height:39px;border:1px solid #96a3b6;border-radius:6px;background:white;color:#172944;font-weight:bold}
+footer,#notice{position:absolute;background:#fffffff2;color:#202834;font-size:11px;padding:2px 5px}footer{bottom:0;right:0}a{color:inherit}#notice{bottom:18px;left:3px}
+html{color-scheme:light}#map{background-color:#e7eaee;background-image:linear-gradient(#dadee5 1px,transparent 1px),linear-gradient(90deg,#dadee5 1px,transparent 1px);background-size:38px 38px}
 #scene,#tiles,#markers,#guide{position:absolute;inset:0;pointer-events:none}#guide{width:100%;height:100%;overflow:visible}
 .marker{padding:0;border:0;box-shadow:none;background:none;transform:none;width:0;height:0}
-.badge{--tint:#17664e;position:absolute;bottom:6px;left:0;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border:2px solid white;border-radius:16px;padding:3px 8px;background:var(--tint);color:white;font:650 12px system-ui;box-shadow:0 2px 5px #18392a45}
+.badge{--tint:#173766;position:absolute;bottom:6px;left:0;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border:2px solid white;border-radius:16px;padding:3px 8px;background:var(--tint);color:white;font:650 12px system-ui;box-shadow:0 2px 5px #18392a45}
 .badge:after{content:"";position:absolute;top:100%;left:50%;margin-left:-5px;border:5px solid transparent;border-top:6px solid var(--tint)}
-.drop .badge{--tint:#95501c}.selected .badge{--tint:#634373}.rider .badge{--tint:#245978}.stale .badge{--tint:#57666b}.zone .badge{--tint:#386a57;border-radius:50%;padding:0;min-width:25px;min-height:25px;justify-content:center;bottom:-12px}.zone .badge:after{display:none}
-.halo{position:absolute;left:-18px;top:-18px;width:36px;height:36px;border:2px solid #1f705b;border-radius:50%;opacity:0}
-nav{gap:0;border:1px solid #9daea3;border-radius:13px;overflow:hidden;box-shadow:0 2px 8px #14352825}nav button{border:0;border-radius:0;height:44px;min-width:44px}nav button+button{border-left:1px solid #d7e0d8}button:focus-visible{outline:2px solid #236b54;outline-offset:-3px}
-#lineKey{position:absolute;left:6px;bottom:3px;padding:3px 6px;border-radius:5px;background:#fffffff0;color:#284b3c;font:11px system-ui}#lineKey:before{content:"";display:inline-block;vertical-align:middle;width:16px;border-top:2px dashed #34745b;margin-inline-end:4px}
+.drop .badge{--tint:#95501c}.selected .badge{--tint:#634373}.rider .badge{--tint:#245978}.stale .badge{--tint:#57666b}.zone .badge{--tint:#384c6a;border-radius:50%;padding:0;min-width:25px;min-height:25px;justify-content:center;bottom:-12px}.zone .badge:after{display:none}
+.halo{position:absolute;left:-18px;top:-18px;width:36px;height:36px;border:2px solid #1f3f70;border-radius:50%;opacity:0}
+nav{gap:0;border:1px solid #95a2b6;border-radius:13px;overflow:hidden;box-shadow:0 2px 8px #14352825}nav button{border:0;border-radius:0;height:44px;min-width:44px}nav button+button{border-left:1px solid #d5dae2}button:focus-visible{outline:2px solid #23406b;outline-offset:-3px}
+#lineKey{position:absolute;left:6px;bottom:3px;padding:3px 6px;border-radius:5px;background:#fffffff0;color:#28364b;font:11px system-ui}#lineKey:before{content:"";display:inline-block;vertical-align:middle;width:16px;border-top:2px dashed #344e74;margin-inline-end:4px}
 footer{border-radius:5px 0 0 0}#notice{border-radius:6px;bottom:22px;max-width:80%}
 </style><link rel="stylesheet" href="map-picker.css">
-<div id="map" role="region" aria-label="Street map" tabindex="0"><div id="scene"><div id="tiles"></div><svg id="boundaries" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg><svg id="guide" aria-hidden="true"><line id="guideLine" stroke="#35755e" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 7"/></svg><div id="markers"></div></div></div>
+<div id="map" role="region" aria-label="Street map" tabindex="0"><div id="scene"><div id="tiles"></div><svg id="boundaries" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg><svg id="guide" aria-hidden="true"><line id="guideLine" stroke="#354f75" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 7"/></svg><div id="markers"></div></div></div>
 <nav><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button></nav>
 <span id="aim" aria-hidden="true" hidden></span><button id="centerPin" hidden></button>
 <span id="notice" role="status" hidden></span><footer>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></footer>

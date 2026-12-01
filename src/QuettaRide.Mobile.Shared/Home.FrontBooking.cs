@@ -14,7 +14,7 @@ public partial class Home
     {
         var rates=info["vehicleRates"]?.AsArray().OfType<JsonNode>().Select(r=>r.Str("vehicleType")).ToHashSet()??[];
         var types=new List<string>();
-        if(FeatureOn("Ride"))types.AddRange(new[]{"Bike","Rickshaw","Car"}.Where(rates.Contains));
+        if(FeatureOn("Ride"))types.AddRange(new[]{"Bike","Rickshaw","Car","CarBusiness","Cargo"}.Where(rates.Contains));
         if(FeatureOn("Parcel") && rates.Contains("Bike"))types.Add("Parcel");
         if(types.Count>0&&!types.Contains(service=="Parcel"?"Parcel":vehicle)){
             service=types[0]=="Parcel"?"Parcel":"Ride";vehicle=service=="Ride"?types[0]:"Bike";
@@ -38,7 +38,16 @@ public partial class Home
             SemanticProperties.SetDescription(input,title);
             fields.Add(input);
             var row=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Auto),new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Auto)},ColumnSpacing=8};
-            row.Add(Copy(title,14,true));row.Add(input,1);
+            var routeLabel = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
+            var marker = new Microsoft.Maui.Controls.Shapes.Rectangle {
+                WidthRequest = 10, HeightRequest = 10, RadiusX = from ? 5 : 2, RadiusY = from ? 5 : 2,
+                HorizontalOptions = LayoutOptions.Center
+            };
+            marker.SetAppTheme<Brush>(Microsoft.Maui.Controls.Shapes.Shape.FillProperty,
+                new SolidColorBrush(C(from ? "#2865A5" : "#A75D12")), new SolidColorBrush(C(from ? "#96C6FF" : "#FFC880")));
+            routeLabel.Add(marker);
+            routeLabel.Add(Copy(title, 13, true));
+            row.Add(routeLabel);row.Add(input,1);
             var pin=ActionButton(L("Pin","پن"),()=>Choose(from,prefill:from?fromDraft:toDraft),true);
             pin.Padding=new Thickness(10,4);row.Add(pin,2);
             Body.Add(Panel(row,8));
@@ -84,6 +93,7 @@ public partial class Home
         var actions=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Star)},ColumnSpacing=8};
         EnableOffer();actions.Add(offer);actions.Add(ActionButton(L("Payment","ادائیگی")+" · "+PaymentLabel(chosenPayment),PaymentOptions,true),1);Body.Add(actions);
         if(service=="Parcel"){ParcelFields();return;}
+        var promo=Field(L("Promo code (optional)","پرومو کوڈ"),bookingPromo);promo.MaxLength=32;promo.TextChanged+=(_,e)=>bookingPromo=e.NewTextValue??"";
         var who=new Picker{Title=L("Passenger","مسافر"),MinimumHeightRequest=48};
         who.Items.Add(L("For myself","اپنے لیے"));who.Items.Add(L("For someone else","کسی اور کے لیے"));who.SelectedIndex=otherPassenger?1:0;
         who.SelectedIndexChanged+=(_,_)=>{if(who.SelectedIndex<0)return;otherPassenger=who.SelectedIndex==1;_=Run(()=>Dashboard());};Body.Add(who);
@@ -93,6 +103,7 @@ public partial class Home
             Body.Add(Caption(L("The assigned rider can call this passenger. You can follow the ride here.","مقررہ رائیڈر مسافر کو کال کر سکتا ہے۔ آپ یہاں سفر دیکھ سکتے ہیں۔")));
         }
     }
+    string bookingPromo="";
     readonly List<VerticalStackLayout> frontResultLists=[];
     string[]? ManualRideMethods() =>
         service=="Ride" && info["manualRidePayments"]?.GetValue<bool>()==true

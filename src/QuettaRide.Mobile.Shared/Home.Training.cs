@@ -41,7 +41,7 @@ public partial class Home
                     MinimumHeightRequest = 48, FontSize = 15,
                     IsChecked = trainingAnswers.GetValueOrDefault(lessonId) == optionId
                 };
-                radio.SetAppThemeColor(RadioButton.TextColorProperty, C("#172D27"), C("#EFF7F2"));
+                radio.SetAppThemeColor(RadioButton.TextColorProperty, C("#17202d"), C("#eff2f7"));
                 radio.CheckedChanged += (_, e) => { if (e.Value) trainingAnswers[lessonId] = optionId; };
                 answers.Add(radio);
             }

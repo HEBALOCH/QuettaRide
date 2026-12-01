@@ -219,14 +219,12 @@ public partial class Home : ContentPage
         Start(Partner ? "login" : "smslogin", L("Sign in by phone", "فون سے سائن ان کریں"));
         WelcomeScene();
         Text(L("Enter your mobile number to receive a six-digit code.", "چھ ہندسوں کا کوڈ حاصل کرنے کے لیے اپنا موبائل نمبر درج کریں۔"));
-        var number = Field(L("Mobile number", "موبائل نمبر"), phone, Keyboard.Telephone);
-        number.Placeholder = "03XX XXXXXXX";
-        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
+        var number = MobileNumberField();
         if (serverDraft.Length == 0) serverDraft = api.Address;
         Entry? host = null;
         async Task SendCode()
         {
-            if (string.IsNullOrWhiteSpace(phone)) { number.Focus(); throw new Exception(L("Enter your mobile number.", "اپنا موبائل نمبر درج کریں۔")); }
+            phone = ReadMobileNumber(number);
             api.SetAddress(host?.Text ?? serverDraft);
             info = await api.Call("info");
             var response = await api.Call("auth/request", new { phone, role = Partner ? "Partner" : "Customer" });

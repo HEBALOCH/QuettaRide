@@ -37,7 +37,9 @@ public partial class Home
         Button StepButton(string sign, string description)
         {
             var button = new Button { Text = $"{sign}{step / 100m:0.##}", MinimumWidthRequest = 70, MinimumHeightRequest = 48,
-                BackgroundColor = C("#F6E5C3"), TextColor = C("#513F22"), CornerRadius = 15, FontAttributes = FontAttributes.Bold };
+                CornerRadius = 13, FontAttributes = FontAttributes.Bold };
+            button.SetAppThemeColor(BackgroundColorProperty, C("#EAF1FB"), C("#253A56"));
+            button.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C("#234670"), C("#D6E6FF"));
             SemanticProperties.SetDescription(button, $"{description} · PKR {step / 100m:0.##}");
             return button;
         }
@@ -86,7 +88,12 @@ public partial class Home
         var adjustment = basis.Num("customerAdjustmentPaisa");
         if (adjustment != 0) summary.Add(Caption(L("Customer adjustment", "صارف کی تبدیلی") + $" · PKR {adjustment / 100:+0.##;-0.##}"));
         var discount = (basis.Num("beforeDiscountPaisa")-quote.Num("fare")+adjustment)/100;
-        if (discount>0) summary.Add(Caption(L("Discount", "رعایت") + " · PKR " + discount.ToString("0.##")));
+        if (discount > 0)
+        {
+            string code = basis.Str("promo");
+            string label = code.Length > 0 ? L("Promo", "پرومو") + " " + code : L("Discount", "رعایت");
+            summary.Add(Stat(label, "−PKR " + discount.ToString("0.##")));
+        }
         Card(summary.ToArray());
     }
 }

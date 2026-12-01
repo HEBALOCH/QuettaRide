@@ -21,7 +21,7 @@ public partial class Home
 
     void RatingForm(string id)
     {
-        Section(L("Rate this ride","سفر کی درجہ بندی"));
+        Section(Partner?L("Rate the customer","صارف کی درجہ بندی"):L("Rate this ride","سفر کی درجہ بندی"));
         int stars=0;
         var row=new Grid{ColumnSpacing=2};
         var choices=new List<Button>();
@@ -36,7 +36,7 @@ public partial class Home
         var comment=Field(L("Feedback (optional)","رائے (اختیاری)"));comment.MaxLength=500;
         Button(L("Save feedback","رائے محفوظ کریں"),async()=>{
             if(stars==0)throw new InvalidOperationException(L("Select a star rating.","ستاروں سے درجہ بندی منتخب کریں۔"));
-            await api.Call("customer/trips/"+id+"/rating",new{stars,message=comment.Text?.Trim()??""});
+            await api.Call((Partner?"partner":"customer")+"/trips/"+id+"/rating",new{stars,message=comment.Text?.Trim()??""});
             RideAudio.Play(RideCue.Confirm);Feedback(L("Feedback saved.","رائے محفوظ ہوگئی۔"));
         },true);
     }
@@ -83,7 +83,7 @@ public partial class Home
             bool mine=m["mine"]?.GetValue<bool>()==true;
             var stack=new VerticalStackLayout{Spacing=2};stack.Add(Copy(m.Str("text"),16));stack.Add(Caption(TripDate(m.Str("created"))));
             var bubble=Panel(stack,10,14);bubble.HorizontalOptions=mine?LayoutOptions.End:LayoutOptions.Start;
-            if(mine)bubble.SetAppThemeColor(BackgroundColorProperty,C("#DBECDA"),C("#234D3C"));chatRows.Add(bubble);
+            if(mine)bubble.SetAppThemeColor(BackgroundColorProperty,C("#dae1ec"),C("#23344d"));chatRows.Add(bubble);
         }
         chatInput!.IsEnabled=chatSend!.IsEnabled=data["canSend"]!.GetValue<bool>();
         if(!chatSend.IsEnabled)chatRows.Add(Caption(L("This ride has ended. Chat is closed.","سفر ختم ہو گیا ہے۔ چیٹ بند ہے۔")));

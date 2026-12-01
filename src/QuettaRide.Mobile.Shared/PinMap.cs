@@ -83,10 +83,10 @@ public sealed class PinMap : GraphicsView, IDrawable
         if (width < 48 || height < 48) return;
         bool dark = Application.Current?.RequestedTheme == AppTheme.Dark;
         Color Tone(string light, string night) => Color.FromArgb(dark ? night : light);
-        var paper = Tone("#EFF4E9", "#1D332E");
-        var grid = Tone("#CFDCCF", "#304A40");
-        var ink = Tone("#233C33", "#E0EEE4");
-        var marker = Tone("#00695C", "#7BDFB1");
+        var paper = Tone("#e9edf4", "#1d2633");
+        var grid = Tone("#ced4dd", "#303a4a");
+        var ink = Tone("#232d3c", "#e0e6ee");
+        var marker = Tone("#184880", "#7ba3df");
         var amber = Tone("#F5B644", "#FFCC70");
         var scale = ProjectionScale(width, height);
         float X(double lng) => (float)(width / 2 + (lng - midLng) * longitudeFactor * scale);
