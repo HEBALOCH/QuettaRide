@@ -93,15 +93,26 @@ public static partial class AdminEndpoints
         });
         var token = Token(ctx,ctx.RequestServices.GetRequiredService<IAntiforgery>());
         var user = ctx.User.Identity?.Name ?? "Staff";
-        var role = Setup.Roles.FirstOrDefault(ctx.User.IsInRole) ?? "Staff";
-        role = role switch { StaffAccess.Owner => "Super admin", StaffAccess.Scoped => "Delegated admin", _ => role };
+        var role = StaffRole(ctx);
         return DocumentPage(title,$"""
             <header class="ops-bar">
               <button type="button" id="rail-toggle" aria-controls="ops-rail" aria-expanded="true" aria-label="Toggle navigation" title="Toggle navigation"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
               <a class="ops-brand" href="/admin">{Brand}</a>
-              <div class="ops-tools"><div class="ops-themes" role="group" aria-label="Workspace theme"><button type="button" data-choice="white" aria-pressed="true">White</button><button type="button" data-choice="navy" aria-pressed="false">Navy</button></div>
-                <span class="ops-user" title="{E(role)}">{E(user)}</span>
-                <form method="post" action="/admin/logout">{token}<button class="ops-exit" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
+              <div class="ops-tools">
+                <div class="account-menu">
+                  <button type="button" id="account-toggle" aria-expanded="false" aria-controls="account-panel" aria-label="Account menu" title="Account menu">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+                    <span class="account-name">{E(user)}</span>
+                  </button>
+                  <div id="account-panel" class="account-panel" hidden>
+                    <p class="account-id"><strong>{E(user)}</strong><small>{E(role)}</small></p>
+                    <a href="/admin/profile">{Icon("user")}<span>Profile</span></a>
+                    <a href="/admin/profile#password">{Icon("settings")}<span>Edit password</span></a>
+                    <div class="ops-themes" role="group" aria-label="Appearance"><button type="button" data-choice="white" aria-pressed="true">Light</button><button type="button" data-choice="dark" aria-pressed="false">Dark</button></div>
+                    <a href="/admin/login">{Icon("login")}<span>Sign in</span></a>
+                    <form method="post" action="/admin/logout">{token}<button class="ops-exit" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
+                  </div>
+                </div>
               </div>
             </header>
             <div class="shell">
@@ -115,6 +126,12 @@ public static partial class AdminEndpoints
             """,status);
     }
 
+    static string StaffRole(HttpContext ctx)
+    {
+        var role = Setup.Roles.FirstOrDefault(ctx.User.IsInRole) ?? "Staff";
+        return role switch { StaffAccess.Owner => "Super admin", StaffAccess.Scoped => "Delegated admin", _ => role };
+    }
+
     static string Icon(string name)
     {
         var strokes = name switch {
@@ -125,6 +142,8 @@ public static partial class AdminEndpoints
             "settings" => "<path d='M3 7h8m5 0h5M3 17h3m5 0h10'/><circle cx='13.5' cy='7' r='2.5'/><circle cx='8.5' cy='17' r='2.5'/>",
             "alerts" => "<path d='M5 17h14l-2-4V9a5 5 0 0 0-10 0v4zM10 20a2.5 2.5 0 0 0 4 0'/>",
             "signout" => "<path d='M9 4H4v16h5m5-13 5 5-5 5m-6-5h11'/>",
+            "login" => "<path d='M14 4h6v16h-6M10 12H3m0 0 4-4m-4 4 4 4'/>",
+            "user" => "<circle cx='12' cy='8' r='3.2'/><path d='M5.5 19a6.5 6.5 0 0 1 13 0'/>",
             "signal" => "<circle cx='12' cy='12' r='1.5'/><path d='M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13m13-13a9 9 0 0 1 0 13'/>",
             "shop" => "<path d='M3 10l2-6h14l2 6M3 10q2 4 5 0 2 4 4 0 2 4 4 0 3 4 5 0M5 13v7h14v-7M9 20v-5h4v5'/>",
             "parcel" => "<path d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v3'/>",
