@@ -25,6 +25,8 @@ public static partial class AdminEndpoints
         accounts.MapGet("/{id}",EditAdmin);
         accounts.MapPost("/new",CreateAdmin);
         accounts.MapPost("/{id}",UpdateAdmin);
+        admin.MapGet("/profile",(HttpContext ctx,IAntiforgery af,string? saved)=>ProfilePage(ctx,af,null,saved=="1"));
+        admin.MapPost("/profile/password",ChangeOwnPassword);
     }
 
     static async Task<IResult> Overview(HttpContext ctx,RideDb db)
@@ -66,7 +68,41 @@ public static partial class AdminEndpoints
     }
 
     static string WorkspaceLink(string url,string title,string icon) =>
-        $"<a class=work-link href='{url}'>{Icon(icon)}<strong>{E(title)}</strong><span aria-hidden=true>›</span></a>";
+        $"<a class='work-link work-{icon}' href='{url}'>{Icon(icon)}<strong>{E(title)}</strong><span aria-hidden=true>›</span></a>";
+
+    static IResult ProfilePage(HttpContext ctx,IAntiforgery af,string? error,bool saved)
+    {
+        var name = ctx.User.Identity?.Name ?? "Staff";
+        var note = saved ? "<p role=status class=feedback>Password updated.</p>" : "";
+        var alert = string.IsNullOrEmpty(error) ? "" : $"<p class=notice role=alert>{E(error)}</p>";
+        var fields = Input("current","Current password","password",attributes:"autocomplete=current-password") +
+            Input("next","New password","password",attributes:"minlength=12 maxlength=128 autocomplete=new-password") +
+            Input("confirm","Confirm new password","password",attributes:"minlength=12 maxlength=128 autocomplete=new-password");
+        var account = $"<dl class=facts><div><dt>Username</dt><dd>{E(name)}</dd></div><div><dt>Access</dt><dd>{E(StaffRole(ctx))}</dd></div></dl>";
+        var password = note + alert + Form("/admin/profile/password",Token(ctx,af),fields,"Update password") +
+            "<p class=field-hint>At least 12 characters, with upper and lower case, a number, and a symbol.</p>";
+        return ConsolePage(ctx,"Your profile","Account details for this staff login.",
+            Panel("Profile",account) + $"<div id=password>{Panel("Edit password",password)}</div>");
+    }
+
+    static async Task<IResult> ChangeOwnPassword(HttpContext ctx,UserManager<IdentityUser> users,SignInManager<IdentityUser> sign,RideDb db,IAntiforgery af)
+    {
+        var form = await ctx.Request.ReadFormAsync();
+        var next = form["next"].ToString();
+        if (next.Length is < 12 or > 128 || next != form["confirm"].ToString())
+            return ProfilePage(ctx,af,"New password must be 12 to 128 characters and both new fields must match.",false);
+        var user = await users.GetUserAsync(ctx.User) ?? throw new RuleError("Sign in again.",401);
+        if (await users.IsLockedOutAsync(user))
+            return ProfilePage(ctx,af,"This account is locked. Try again later.",false);
+        var result = await users.ChangePasswordAsync(user,form["current"].ToString(),next);
+        if (!result.Succeeded)
+            return ProfilePage(ctx,af,result.Errors.Any(e => e.Code == "PasswordMismatch")
+                ? "Current password is not correct."
+                : "Use 12 to 128 characters with upper and lower case, a number, and a symbol.",false);
+        Audit(db,ctx.User,"Changed own password",user.Id,"Staff updated their password");
+        await sign.RefreshSignInAsync(user);
+        return Results.Redirect("/admin/profile?saved=1");
+    }
 
     static string ActivityTable(List<Audit> events) => events.Count==0
         ? Empty("No activity found","Staff changes that match this view will appear here.")
