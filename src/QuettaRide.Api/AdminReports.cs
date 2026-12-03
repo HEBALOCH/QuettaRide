@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,15 +6,55 @@ namespace QuettaRide;
 
 public static partial class AdminEndpoints
 {
-    static string DataTable(string[] headings,IEnumerable<string[]> rows){
-        var b=new StringBuilder("<div class=table-scroll><table class=report-table><thead><tr>");
-        foreach(var h in headings)b.Append($"<th>{E(h)}</th>");
-        b.Append("</tr></thead><tbody>");bool any=false;
-        foreach(var row in rows){any=true;b.Append("<tr>");foreach(var cell in row)b.Append($"<td>{E(cell)}</td>");b.Append("</tr>");}
-        if(!any)b.Append($"<tr><td colspan='{headings.Length}'>No matching records.</td></tr>");
-        return b.Append("</tbody></table></div>").ToString();
+    static string ReportCell(string value){
+        string attr="";
+        if(long.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out var n))
+            attr=$" data-n=\"{n.ToString(CultureInfo.InvariantCulture)}\"";
+        else if(value.StartsWith("PKR ",StringComparison.Ordinal)&&decimal.TryParse(value.AsSpan(4),NumberStyles.Number,CultureInfo.InvariantCulture,out var money))
+            attr=$" data-n=\"{money.ToString(CultureInfo.InvariantCulture)}\"";
+        return $"<td{attr}>{E(value)}</td>";
     }
-    static async Task<IResult> ReportsPage(HttpContext ctx,RideDb db,string? type,string? start,string? end,string? vehicle,string? status){
+    static string DataTable(string[] headings,IEnumerable<string[]> rows){
+        var list=rows as IReadOnlyList<string[]>??rows.ToArray();
+        var b=new StringBuilder("<div class=fast-report><div class='fast-bar no-print'><label class=fast-search>");
+        b.Append(Icon("search"));
+        b.Append("<input type=search placeholder='Instant search' aria-label='Filter rows in this table' autocomplete=off></label>");
+        b.Append("<span class=fast-meta aria-live=polite></span><label class=fast-size>Show<select aria-label='Rows per page'><option>25</option><option>50</option><option selected>100</option><option value=0>All</option></select></label>");
+        b.Append("<button type=button class='tone-gold fast-export'>Export view</button></div>");
+        b.Append("<div class=table-scroll><table class=report-table><thead><tr>");
+        for(int i=0;i<headings.Length;i++)b.Append($"<th scope=col data-col='{i}' tabindex=0 aria-sort=none>{E(headings[i])}<span class=sort-mark aria-hidden=true></span></th>");
+        b.Append("</tr><tr class='col-filters no-print'>");
+        foreach(var h in headings)b.Append($"<th><input type=search aria-label='Filter {E(h)}' placeholder=Filter autocomplete=off></th>");
+        b.Append("</tr></thead><tbody>");
+        foreach(var row in list){b.Append("<tr>");foreach(var cell in row)b.Append(ReportCell(cell));b.Append("</tr>");}
+        b.Append($"<tr class=fast-empty{(list.Count>0?" hidden":"")}><td colspan='{headings.Length}'>No matching records.</td></tr>");
+        b.Append("</tbody></table></div><nav class='fast-pager no-print' aria-label='Report pages' hidden><button type=button class=tone-ghost data-page=prev>Previous</button><span class=fast-page></span><button type=button class=tone-ghost data-page=next>Next</button></nav></div>");
+        return b.ToString();
+    }
+    static string ReportKpis(params (string Label,string Value)[] items){
+        var b=new StringBuilder("<dl class=report-kpis>");
+        foreach(var item in items)b.Append($"<div><dt>{E(item.Label)}</dt><dd>{E(item.Value)}</dd></div>");
+        return b.Append("</dl>").ToString();
+    }
+    static string CsvCell(string? value){
+        var v=value??"";
+        if(v.Length>0&&"=-+@\t\r".Contains(v[0]))v="'"+v;
+        return v.IndexOfAny(new[]{',','"','\n','\r'})>=0?"\""+v.Replace("\"","\"\"")+"\"":v;
+    }
+    static byte[] ReportCsv(IReadOnlyList<string> headings,IReadOnlyList<string[]> rows){
+        var b=new StringBuilder().Append('\uFEFF').AppendLine(string.Join(",",headings.Select(CsvCell)));
+        foreach(var row in rows)b.AppendLine(string.Join(",",row.Select(CsvCell)));
+        return Encoding.UTF8.GetBytes(b.ToString());
+    }
+    static string ReportHref(string? type,string start,string end,string? vehicle,string? status,bool csv){
+        var parts=new List<string>();
+        void Add(string key,string? val){if(!string.IsNullOrEmpty(val))parts.Add(key+"="+Uri.EscapeDataString(val));}
+        Add("type",type);Add("start",start);Add("end",end);
+        if(type!="System audit logs"){Add("vehicle",vehicle);Add("status",status);}
+        if(csv)Add("export","csv");
+        return "/admin/reports?"+string.Join("&",parts);
+    }
+    static async Task<IResult> ReportsPage(HttpContext ctx,RideDb db,string? type,string? start,string? end,string? vehicle,string? status,string? export){
         var types=new List<string>();
         if(StaffAccess.Has(ctx.User,"riders"))types.Add("Rider performance");
         if(StaffAccess.Has(ctx.User,"bookings"))types.AddRange(["Customer activity","Date-wise completed rides"]);
@@ -27,10 +68,12 @@ public static partial class AdminEndpoints
         if(until<=from || until>from.AddDays(366))throw new RuleError("Choose a date range of 1 to 366 days.",400);
         vehicle??="All";status??="All";
         var filters=Select("type","Report",types,type)+Input("start","Start date","date",start)+Input("end","End date","date",end);
-        string table;
+        string[] headings;List<string[]> data;string kpis;
         if(type=="System audit logs"){
             var audit=await db.Set<Audit>().Where(a=>a.At>=from&&a.At<until).OrderByDescending(a=>a.At).ToListAsync();
-            table=DataTable(["Quetta time","Staff","Action","Subject","Reason"],audit.Select(a=>new[]{a.At.AddHours(5).ToString("yyyy-MM-dd HH:mm"),a.Actor,a.Action,a.Subject,a.Reason}));
+            headings=["Quetta time","Staff","Action","Subject","Reason"];
+            data=audit.Select(a=>new[]{a.At.AddHours(5).ToString("yyyy-MM-dd HH:mm"),a.Actor,a.Action,a.Subject,a.Reason}).ToList();
+            kpis=ReportKpis(("Events",audit.Count.ToString("N0")),("Staff",audit.Select(a=>a.Actor).Distinct(StringComparer.OrdinalIgnoreCase).Count().ToString("N0")));
         }else{
             var states=new[]{"All","Searching","Assigned","Arrived","InProgress","Completed","Cancelled","NoRiderFound"};
             if(!states.Contains(status)||vehicle!="All"&&!ServicePricing.Vehicles.Contains(vehicle))throw new RuleError("Unknown report filter.",400);
@@ -45,12 +88,37 @@ public static partial class AdminEndpoints
                 where date>=(@from) && date<until && (vehicle=="All"||vehicle==q.VehicleType) && (status=="All"||status==t.State)
                 select new{t.CustomerId,t.RiderId,Customer=customer.Name,Rider=rider==null?"Unassigned":rider.Name,t.State,q.Fare,q.Commission,Date=date};
             var rows=await trips.ToListAsync();
-            if(type=="Rider performance")table=DataTable(["Rider","Assigned trips","Completed","Completed fares"],rows.Where(r=>r.RiderId!=null).GroupBy(r=>new{r.RiderId,r.Rider}).OrderByDescending(g=>g.Count()).Select(g=>new[]{g.Key.Rider,g.Count().ToString(),g.Count(r=>r.State=="Completed").ToString(),Rules.Pkr(g.Where(r=>r.State=="Completed").Sum(r=>r.Fare))}));
-            else if(type=="Customer activity")table=DataTable(["Customer","Bookings","Completed","Completed fares"],rows.GroupBy(r=>new{r.CustomerId,r.Customer}).OrderByDescending(g=>g.Count()).Select(g=>new[]{g.Key.Customer,g.Count().ToString(),g.Count(r=>r.State=="Completed").ToString(),Rules.Pkr(g.Where(r=>r.State=="Completed").Sum(r=>r.Fare))}));
-            else table=DataTable(type=="Financial summary"?["Completion date","Rides","Gross fares","Commission","Fare less commission"]:["Completion date","Completed rides","Gross fares"],rows.GroupBy(r=>r.Date!.Value.AddHours(5).Date).OrderBy(g=>g.Key).Select(g=>type=="Financial summary"?new[]{g.Key.ToString("yyyy-MM-dd"),g.Count().ToString(),Rules.Pkr(g.Sum(r=>r.Fare)),Rules.Pkr(g.Sum(r=>r.Commission)),Rules.Pkr(g.Sum(r=>r.Fare-r.Commission))}:new[]{g.Key.ToString("yyyy-MM-dd"),g.Count().ToString(),Rules.Pkr(g.Sum(r=>r.Fare))}));
+            if(type=="Rider performance"){
+                var groups=rows.Where(r=>r.RiderId!=null).GroupBy(r=>new{r.RiderId,r.Rider}).OrderByDescending(g=>g.Count()).ToList();
+                headings=["Rider","Assigned trips","Completed","Completed fares"];
+                data=groups.Select(g=>new[]{g.Key.Rider!,g.Count().ToString(),g.Count(r=>r.State=="Completed").ToString(),Rules.Pkr(g.Where(r=>r.State=="Completed").Sum(r=>r.Fare))}).ToList();
+                kpis=ReportKpis(("Riders",groups.Count.ToString("N0")),("Assigned trips",groups.Sum(g=>g.Count()).ToString("N0")),("Completed",groups.Sum(g=>g.Count(r=>r.State=="Completed")).ToString("N0")),("Completed fares",Rules.Pkr(groups.Sum(g=>g.Where(r=>r.State=="Completed").Sum(r=>r.Fare)))));
+            }else if(type=="Customer activity"){
+                var groups=rows.GroupBy(r=>new{r.CustomerId,r.Customer}).OrderByDescending(g=>g.Count()).ToList();
+                headings=["Customer","Bookings","Completed","Completed fares"];
+                data=groups.Select(g=>new[]{g.Key.Customer,g.Count().ToString(),g.Count(r=>r.State=="Completed").ToString(),Rules.Pkr(g.Where(r=>r.State=="Completed").Sum(r=>r.Fare))}).ToList();
+                kpis=ReportKpis(("Customers",groups.Count.ToString("N0")),("Bookings",groups.Sum(g=>g.Count()).ToString("N0")),("Completed",groups.Sum(g=>g.Count(r=>r.State=="Completed")).ToString("N0")),("Completed fares",Rules.Pkr(groups.Sum(g=>g.Where(r=>r.State=="Completed").Sum(r=>r.Fare)))));
+            }else{
+                var days=rows.GroupBy(r=>r.Date!.Value.AddHours(5).Date).OrderBy(g=>g.Key).ToList();
+                bool finance=type=="Financial summary";
+                headings=finance?["Completion date","Rides","Gross fares","Commission","Fare less commission"]:["Completion date","Completed rides","Gross fares"];
+                data=days.Select(g=>finance
+                    ? new[]{g.Key.ToString("yyyy-MM-dd"),g.Count().ToString(),Rules.Pkr(g.Sum(r=>r.Fare)),Rules.Pkr(g.Sum(r=>r.Commission)),Rules.Pkr(g.Sum(r=>r.Fare-r.Commission))}
+                    : new[]{g.Key.ToString("yyyy-MM-dd"),g.Count().ToString(),Rules.Pkr(g.Sum(r=>r.Fare))}).ToList();
+                kpis=finance
+                    ? ReportKpis(("Days",days.Count.ToString("N0")),("Rides",rows.Count.ToString("N0")),("Gross fares",Rules.Pkr(rows.Sum(r=>r.Fare))),("Commission",Rules.Pkr(rows.Sum(r=>r.Commission))),("Fare less commission",Rules.Pkr(rows.Sum(r=>r.Fare-r.Commission))))
+                    : ReportKpis(("Days",days.Count.ToString("N0")),("Completed rides",rows.Count.ToString("N0")),("Gross fares",Rules.Pkr(rows.Sum(r=>r.Fare))));
+            }
         }
-        var context=$"<p>{E(start)} through {E(end)} · Quetta time"+(type=="System audit logs"?"":$" · {E(vehicle)} · {E(status)}")+"</p>";
-        return ConsolePage(ctx,"Reports & exports","Choose a report and date range.",$"<form class='fields report-filter' method=get>{filters}<button>Run report</button></form>"+Panel(type,context+table)+"<button type=button onclick='window.print()'>Print / Save PDF</button>");
+        if(string.Equals(export,"csv",StringComparison.OrdinalIgnoreCase)){
+            var slug=new string(type.ToLowerInvariant().Select(c=>char.IsLetterOrDigit(c)?c:'-').ToArray());
+            return Results.File(ReportCsv(headings,data),"text/csv",$"quetta-ride-{slug}-{start}-to-{end}.csv");
+        }
+        var presets="<div class='preset-row no-print' role=group aria-label='Quick dates'><button type=button class=tone-ghost data-span=0>Today</button><button type=button class=tone-ghost data-span=6>7 days</button><button type=button class=tone-ghost data-span=29>30 days</button><button type=button class=tone-ghost data-span=month>This month</button><button type=button class=tone-ghost data-span=89>90 days</button></div>";
+        var context=$"<p class=report-range>{E(start)} through {E(end)} · Quetta time"+(type=="System audit logs"?"":$" · {E(vehicle)} · {E(status)}")+"</p>";
+        var tools=$"<div class=heading-tools><a class='action tone-gold' href='{E(ReportHref(type,start,end,vehicle,status,true))}'>{Icon("download")}<span>Download CSV</span></a><button type=button class=tone-ghost onclick='window.print()'>{Icon("print")}<span>Print</span></button></div>";
+        return ConsolePage(ctx,"Reports & exports","Pick a report and dates. Search, sort and column filters run instantly on this page.",
+            $"<form class='fields report-filter' method=get>{filters}{presets}<button class=tone-teal>Run report</button></form>"+Panel(type,kpis+context+DataTable(headings,data)),tools);
     }
     static bool CanSeePerson(HttpContext ctx,string role)=>role switch{"riders"=>StaffAccess.Has(ctx.User,"riders"),"customers"=>StaffAccess.Has(ctx.User,"bookings"),_=>false};
     static async Task<IResult> PeoplePage(string role,HttpContext ctx,RideDb db,string? q,int? page){

@@ -82,7 +82,7 @@ public static partial class AdminEndpoints
         });
         Group("Analytics & Logs",()=>{
             if(StaffAccess.Has(ctx.User,"bookings")||StaffAccess.Has(ctx.User,"finance")||StaffAccess.Has(ctx.User,"riders"))
-                Link("/admin/reports","Reports & exports","signal");
+                Link("/admin/reports","Reports & exports","chart");
             if(ctx.User.IsInRole(StaffAccess.Owner))Link("/admin/activity","Audit logs","clock");
         });
         Group("Configuration",()=>{
@@ -111,6 +111,7 @@ public static partial class AdminEndpoints
               <script src="/admin-shell.js"></script>
               <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div>{action}</header>{body}</main>
             </div>
+            <script src="/fast-table.js"></script>
             """,status);
     }
 
@@ -136,6 +137,8 @@ public static partial class AdminEndpoints
             "switches" => "<path d='M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6zM13 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0'/>",
             "search" => "<circle cx='10.5' cy='10.5' r='6.5'/><path d='m16 16 4.5 4.5'/>",
             "download" => "<path d='M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'/>",
+            "print" => "<path d='M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2'/><path d='M6 13h12v8H6z'/>",
+            "chart" => "<path d='M4 19V5M4 19h16'/><path d='M8 16v-5M12 16V8M16 16v-3'/>",
             "clock" => "<circle cx='12' cy='12' r='8'/><path d='M12 7v5l3 2'/>",
             _ => ""
         };
