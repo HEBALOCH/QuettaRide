@@ -155,16 +155,14 @@ public partial class Home
         SemanticProperties.SetDescription(entry, title);
         var group = new VerticalStackLayout { Spacing = 5 };
         group.Add(label);
-        var fieldBorder = Panel(entry, 0, 12);
-        fieldBorder.Padding = new Thickness(12, 0);
-        entry.Focused += (_, _) => {
-            fieldBorder.StrokeThickness = 2;
-            fieldBorder.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#316BC2")), new SolidColorBrush(C("#91BFFF")));
+        var fieldBorder = new Border
+        {
+            Content = entry, Padding = new Thickness(16, 6), StrokeThickness = 0,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 }
         };
-        entry.Unfocused += (_, _) => {
-            fieldBorder.StrokeThickness = 1;
-            fieldBorder.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#d2ddeb")), new SolidColorBrush(C("#3c4656")));
-        };
+        fieldBorder.SetAppThemeColor(BackgroundColorProperty, Color.FromRgba(255, 255, 255, 0.38), Color.FromRgba(255, 255, 255, 0.07));
+        entry.Focused += (_, _) => fieldBorder.SetAppThemeColor(BackgroundColorProperty, Color.FromRgba(255, 255, 255, 0.72), Color.FromRgba(255, 255, 255, 0.14));
+        entry.Unfocused += (_, _) => fieldBorder.SetAppThemeColor(BackgroundColorProperty, Color.FromRgba(255, 255, 255, 0.38), Color.FromRgba(255, 255, 255, 0.07));
         group.Add(fieldBorder);
         (host ?? Body).Add(group);
         fields.Add(entry);

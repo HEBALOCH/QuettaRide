@@ -126,14 +126,14 @@ public static partial class AdminEndpoints
         var token=Token(ctx,af);
         var body=new StringBuilder();
         state=state is "on" or "off" ? state : "all";
-        var active=ServiceControls.Features.Count(f=>rows[f.Code].Enabled);
+        var active=ServiceControls.Features.Count(f=>rows.TryGetValue(f.Code,out var row)&&row.Enabled);
         string Filter(string key,string label,int count) =>
             $"<a href='/admin/features?state={key}'{(state==key?" aria-current=page":"")}>{label} <b>{count}</b></a>";
         body.Append("<nav class=filter-tabs aria-label='Service status'>"+Filter("all","All",ServiceControls.Features.Length)+
             Filter("on","On",active)+Filter("off","Off",ServiceControls.Features.Length-active)+"</nav>");
         if(ServiceControls.Features.FirstOrDefault(f=>f.Code==saved) is {} updated)
             body.Append($"<p role=status class=feedback>{E(updated.Name)} settings saved.</p>");
-        var visible=ServiceControls.Features.Where(f=>state=="all" || rows[f.Code].Enabled==(state=="on")).ToList();
+        var visible=ServiceControls.Features.Where(f=>rows.ContainsKey(f.Code)&&(state=="all" || rows[f.Code].Enabled==(state=="on"))).ToList();
         if(visible.Count==0) body.Append(Panel("Service availability",Empty(state=="off"?"No paused services":"No enabled services","Choose All to see every service switch.")));
         foreach(var group in visible.GroupBy(f=>f.Group))
         {
@@ -142,7 +142,7 @@ public static partial class AdminEndpoints
             {
                 var row=rows[f.Code];
                 var label=row.Enabled?"On":"Off";
-                cards.Append($"<div class=switch-row><div><strong>{E(f.Name)}</strong><p>{E(f.Scope)}</p></div><span class='badge {(row.Enabled?"green":"gray")}'>{label}</span>"+
+                cards.Append($"<div class='switch-row {(row.Enabled?"is-on":"is-off")}'><div><strong>{E(f.Name)}</strong><p>{E(f.Scope)}</p></div><span class='lamp {(row.Enabled?"on":"off")}'><i></i>{label}</span>"+
                     Form("/admin/features/"+f.Code,token,Hidden("state",state)+Hidden("version",row.Version)+Hidden("enabled",row.Enabled?"false":"true"),
                         (row.Enabled?"Turn off":"Turn on")+" "+f.Name,"switch-action")+"</div>");
             }

@@ -112,11 +112,13 @@ else app.Map("/testing/{**rest}", () => Results.Json(new
 app.UseStaticFiles();
 if(localVpsAdmin)app.Use(async(ctx,next)=>{
     var path=ctx.Request.Path;
-    if(path=="/" || path.StartsWithSegments("/admin") || path=="/map" || path=="/api/map-restrictions" || path=="/health/ready")await next();
+    if(path=="/" || path.StartsWithSegments("/admin") || path.StartsWithSegments("/p") || path=="/map" || path=="/api/map-restrictions" || path=="/health/ready")await next();
     else ctx.Response.StatusCode=404;
 });
 app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
-app.MapGet("/",()=>Results.Redirect("/admin"));
+SiteDesk.Folder=Path.Combine(root,"site");
+app.MapGet("/",()=>SiteDesk.Public(null));
+app.MapGet("/p/{slug}",(string slug)=>SiteDesk.Public(slug));
 app.MapGet("/map",MapPage.Render);
 app.MapGet("/test", TestPage.Render);
 // Serve only explicitly named installation packages.
@@ -154,6 +156,7 @@ if (deviceTesting)
     api.MapPost("/testing/device", (TestSignIn request, Accounts accounts) => accounts.TestSignIn(request)).RequireRateLimiting("phone");
 }
 MobileEndpoints.Map(api,root);
+AdminEndpoints.MapDossier(api);
 Commutes.Map(api);
 Shops.Map(api);
 TripSharing.Map(app,api);

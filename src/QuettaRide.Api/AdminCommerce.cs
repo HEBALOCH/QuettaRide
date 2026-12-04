@@ -7,7 +7,7 @@ namespace QuettaRide;
 
 public static partial class AdminEndpoints
 {
-    static string CategoryLabel(string v)=>v switch {"Car"=>"Car – Economic","CarBusiness"=>"Car – Business",_=>v};
+    static string CategoryLabel(string v)=>v switch {"Car"=>"Car-Eco","CarBusiness"=>"Car-AC","Rickshaw"=>"Rickshaw",_=>v};
     static long AmountField(IFormCollection f,string key,long scale,long maximum,long minimum=0){
         if(!decimal.TryParse(f[key],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var n) || n<0 || n>maximum/(decimal)scale || n*scale<minimum || decimal.Truncate(n*scale)!=n*scale)
             throw new RuleError("Invalid value for "+key+".",400);
@@ -104,15 +104,29 @@ public static partial class AdminEndpoints
         var preview="<section class=panel id=fare-preview><h2>Fare calculator</h2><div class=fields>"+NumberBox("distance","Distance (km)",500)+NumberBox("duration","Trip minutes",15,1)+NumberBox("hour","Quetta hour",DateTime.UtcNow.AddHours(5).Hour,1)+"</div><output aria-live=polite></output></section><script src='/fare-preview.js' defer></script>";
         return ConsolePage(ctx,"Fare policy","Published rates apply to new on-demand ride quotes.", "<nav class=rate-tabs>"+tabs+"</nav>"+Panel(CategoryLabel(vehicle),Form("/admin/pricing",Token(ctx,af),fields,"Save fare policy"))+preview);
     }
-    static async Task<IResult> PromoPage(HttpContext ctx,RideDb db,IAntiforgery af){
+    static async Task<IResult> PromoPage(HttpContext ctx,RideDb db,IAntiforgery af,int? days,int? rides){
         if(!StaffAccess.Has(ctx.User,"finance"))return Results.Forbid();
         var token=Token(ctx,af);
-        var body=new StringBuilder(Panel("Create promo code",Form("/admin/promos",token,Input("code","Code name",attributes:"maxlength=32")+Input("expiry","Expiry date","date")+
+        var span=Math.Clamp(days??30,1,366);
+        var minimum=Math.Clamp(rides??10,1,10000);
+        var since=DateTime.UtcNow.AddDays(-span);
+        var matches=await (from t in db.Set<Trip>() join a in db.Set<Account>() on t.CustomerId equals a.Id
+            where t.State=="Completed" && t.Completed>=since
+            group t by new {a.Id,a.Name,a.Phone} into g
+            where g.Count()>=minimum
+            orderby g.Count() descending
+            select new {g.Key.Name,g.Key.Phone,Count=g.Count()}).Take(40).ToListAsync();
+        var audience=Form("/admin/promos","",NumberBox("days","Look back (days)",span,1)+NumberBox("rides","Completed rides at least",minimum,1),"Find customers").Replace("method=post","method=get");
+        var list=matches.Count==0?"<p>No customer has that many completed rides in this window.</p>":
+            "<div class=table-scroll><table><thead><tr><th>Customer</th><th>Phone</th><th>Rides</th></tr></thead><tbody>"+
+            string.Concat(matches.Select(m=>$"<tr><td>{E(m.Name)}</td><td>{E(m.Phone)}</td><td>{m.Count}</td></tr>"))+"</tbody></table></div>";
+        var body=new StringBuilder(Panel("Who should get a promo",audience+list+"<p class=field-hint>Create a code below, then send it to these customers. A public occasion, such as Eid or exam week, can use one code for everyone.</p>"));
+        body.Append(Panel("Create promo code",Form("/admin/promos",token,Input("code","Code name",attributes:"maxlength=32")+Input("expiry","Expiry date","date")+
             NumberBox("limit","Total booking uses",100,1)+Select("kind","Discount type",["Percentage","Fixed"])+NumberBox("value","Discount value (% or PKR)",1000)+
             NumberBox("minimum","Minimum ride fare (PKR)",0)+NumberBox("cap","Percentage discount cap (PKR, 0 for unlimited)",0)+Check("active","Active",true),"Create code")));
         foreach(var p in await db.Set<PromoRule>().OrderBy(x=>x.Code).ToListAsync())
             body.Append(Panel(p.Code,$"<p>{E(p.Kind)} · {RateAmount(p.Value)}{(p.Kind=="Percentage"?"%":" PKR")} · {p.Used}/{p.Limit} used · expires {p.Ends.AddHours(5).AddDays(-1):yyyy-MM-dd}</p>"+Form("/admin/promos/"+p.Code+"/status",token,Select("status","Status",["Active","Inactive"],p.Active?"Active":"Inactive"),"Save status")));
-        return ConsolePage(ctx,"Promos & discounts","Usage is counted on booking. Each discounted ride retains a minimum payable amount of one paisa.",body.ToString());
+        return ConsolePage(ctx,"Promos & discounts","Filter riders of the service by how many trips they finished, then publish one code or a code for everyone.","<div class=promo-desk>"+body+"</div>");
     }
     static async Task<IResult> TargetsPage(HttpContext ctx,RideDb db,IAntiforgery af){
         if(!StaffAccess.Has(ctx.User,"bonuses"))return Results.Forbid();
@@ -124,6 +138,6 @@ public static partial class AdminEndpoints
             b.Append(Panel(t.Period+" "+t.Metric,$"<p>{(t.Metric=="Revenue"?Rules.Pkr(t.Threshold):t.Threshold.ToString())} · Reward {Rules.Pkr(t.Reward)} · {(t.Automatic?"Automatic":"Manual")}</p>"));
         var awards=await (from a in db.Set<TargetAward>() join user in db.Set<Account>() on a.RiderId equals user.Id orderby a.Posted,a.PeriodStart descending select new{a,user.Name}).ToListAsync();
         foreach(var x in awards)b.Append(Panel(x.Name,$"<p>{x.a.PeriodStart.AddHours(5):yyyy-MM-dd} · {(x.a.Posted?"Paid":"Awaiting payout")}</p>"+(x.a.Posted?"":Form("/admin/targets/pay",token,Hidden("operation",x.a.Operation),"Credit rider wallet"))));
-        return ConsolePage(ctx,"Rider targets & rewards","Periods follow Quetta time. Completed rides count from target creation. Weekly periods start on Monday.",b.ToString());
+        return ConsolePage(ctx,"Rider targets & rewards","Periods follow Quetta time. Completed rides count from target creation. Weekly periods start on Monday.","<div class=target-desk>"+b+"</div>");
     }
 }

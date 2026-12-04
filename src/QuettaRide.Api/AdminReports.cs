@@ -54,6 +54,10 @@ public static partial class AdminEndpoints
         if(csv)Add("export","csv");
         return "/admin/reports?"+string.Join("&",parts);
     }
+    static string ReportPdfHref(string? type,string start,string end,string? vehicle,string? status){
+        var href=ReportHref(type,start,end,vehicle,status,false);
+        return href+(href.Contains('?')?"&":"?")+"export=pdf";
+    }
     static async Task<IResult> ReportsPage(HttpContext ctx,RideDb db,string? type,string? start,string? end,string? vehicle,string? status,string? export){
         var types=new List<string>();
         if(StaffAccess.Has(ctx.User,"riders"))types.Add("Rider performance");
@@ -110,13 +114,20 @@ public static partial class AdminEndpoints
                     : ReportKpis(("Days",days.Count.ToString("N0")),("Completed rides",rows.Count.ToString("N0")),("Gross fares",Rules.Pkr(rows.Sum(r=>r.Fare))));
             }
         }
+        if(string.Equals(export,"pdf",StringComparison.OrdinalIgnoreCase)){
+            var prefs=await db.Set<OperationsPreferences>().FindAsync(1);
+            var book=SiteDesk.Load();
+            var phone=string.Join(" · ",new[]{book.Phone,book.Toll,prefs?.SupportPhone}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+            var slug=new string(type.ToLowerInvariant().Select(c=>char.IsLetterOrDigit(c)?c:'-').ToArray());
+            return Results.File(LetterPdf.Build(type,$"{start} to {end} · Quetta time",headings,data,book.Office,phone,"ride.sarpadi.com"),"application/pdf",$"quetta-ride-{slug}-{start}-to-{end}.pdf");
+        }
         if(string.Equals(export,"csv",StringComparison.OrdinalIgnoreCase)){
             var slug=new string(type.ToLowerInvariant().Select(c=>char.IsLetterOrDigit(c)?c:'-').ToArray());
             return Results.File(ReportCsv(headings,data),"text/csv",$"quetta-ride-{slug}-{start}-to-{end}.csv");
         }
         var presets="<div class='preset-row no-print' role=group aria-label='Quick dates'><button type=button class=tone-ghost data-span=0>Today</button><button type=button class=tone-ghost data-span=6>7 days</button><button type=button class=tone-ghost data-span=29>30 days</button><button type=button class=tone-ghost data-span=month>This month</button><button type=button class=tone-ghost data-span=89>90 days</button></div>";
         var context=$"<p class=report-range>{E(start)} through {E(end)} · Quetta time"+(type=="System audit logs"?"":$" · {E(vehicle)} · {E(status)}")+"</p>";
-        var tools=$"<div class=heading-tools><a class='action tone-gold' href='{E(ReportHref(type,start,end,vehicle,status,true))}'>{Icon("download")}<span>Download CSV</span></a><button type=button class=tone-ghost onclick='window.print()'>{Icon("print")}<span>Print</span></button></div>";
+        var tools=$"<div class=heading-tools><a class='action tone-gold' href='{E(ReportHref(type,start,end,vehicle,status,true))}'>{Icon("download")}<span>Download CSV</span></a><a class='action tone-gold' href='{E(ReportPdfHref(type,start,end,vehicle,status))}'>{Icon("download")}<span>Download PDF</span></a><button type=button class=tone-ghost onclick='window.print()'>{Icon("print")}<span>Print</span></button></div>";
         return ConsolePage(ctx,"Reports & exports","Pick a report and dates. Search, sort and column filters run instantly on this page.",
             $"<form class='fields report-filter' method=get>{filters}{presets}<button class=tone-teal>Run report</button></form>"+Panel(type,kpis+context+DataTable(headings,data)),tools);
     }

@@ -21,8 +21,8 @@ public static partial class AdminEndpoints
                 string Option(string value,string label) =>
                     $"<option value='{value}'{(settings.Mode==value?" selected":"")}>{label}</option>";
                 body.Append(Panel("Commission policy",Form("/admin/commission/settings",token,
-                    "<label>Commission mode<select name=mode>"+Option("Legacy","Use existing payment flow")+
-                    Option("Before","Charge Before")+Option("After","Charge After")+"</select></label>"+
+                    "<label>Commission mode<select name=mode>"+Option("Legacy","Trial — commission is off, no balance required")+
+                    Option("Before","Commission starts — collect before the ride")+Option("After","Commission starts — collect after the ride")+"</select></label>"+
                     Input("limit","Block new rides at dues (PKR)","number",(settings.Limit/100m).ToString(CultureInfo.InvariantCulture),"min=1 max=100000 step=0.01")+
                     Input("jazzcash","Quetta Ride JazzCash number",value:settings.JazzCash,attributes:"maxlength=20")+
                     Input("easypaisa","Quetta Ride Easypaisa number",value:settings.Easypaisa,attributes:"maxlength=20")+

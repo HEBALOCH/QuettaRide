@@ -24,6 +24,9 @@ public partial class Home
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }
         });
         Card(Stat(L("Posted balance", "تصدیق شدہ رقم"), wallet.Money("balance")));
+        if (!Partner)
+            Body.Add(Caption(L("Complaint credits and money you add stay in this balance. On a finished ride, tap Use my credits.",
+                "شکایت کا کریڈٹ اور جمع رقم یہیں رہتی ہے۔ سفر مکمل ہونے پر میرے کریڈٹ استعمال کریں۔")));
         var instructions = wallet.Str("depositInstructions");
         if (instructions.Length > 0)
         {

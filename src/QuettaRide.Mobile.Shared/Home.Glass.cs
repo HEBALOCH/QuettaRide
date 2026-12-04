@@ -126,6 +126,7 @@ public partial class Home
         root.Add(bubble, 0, 0);
 
         var sheet = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 8, 14, 16) };
+        sheet.Add(HomeMode());
         sheet.Add(RouteCard());
         sheet.Add(PlaceChips());
         sheet.Add(RideButton(types.Count > 0));
@@ -137,6 +138,31 @@ public partial class Home
             Grid.SetRowSpan(dialog, 2);
         }
         Stage.Add(root);
+    }
+
+    View HomeMode()
+    {
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) }, ColumnSpacing = 8 };
+        void Chip(string kind, string label, int column)
+        {
+            bool on = kind == "Parcel" ? service == "Parcel" : service != "Parcel";
+            var button = new Button
+            {
+                Text = label, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None, CornerRadius = 18, HeightRequest = 42,
+                BackgroundColor = on ? C("#22C55E") : Color.FromRgba(255, 255, 255, 0.72),
+                TextColor = on ? Colors.White : C("#166534")
+            };
+            button.Clicked += (_, _) =>
+            {
+                service = kind;
+                if (kind == "Parcel" && vehicle is not ("Bike" or "Rickshaw")) vehicle = "Bike";
+                FrontBooking();
+            };
+            row.Add(button, column, 0);
+        }
+        Chip("Ride", L("Ride", "سواری"), 0);
+        Chip("Parcel", L("Delivery", "ڈیلیوری"), 1);
+        return row;
     }
 
     View RouteCard()
@@ -204,7 +230,7 @@ public partial class Home
         var art = new HorizontalStackLayout { Spacing = 2, HorizontalOptions = LayoutOptions.Center };
         art.Add(new Image { Source = service == "Parcel" ? "service_parcel" : "vehicle_car", HeightRequest = 40, WidthRequest = 54 });
         if (service != "Parcel") art.Add(new Image { Source = "vehicle_rickshaw", HeightRequest = 40, WidthRequest = 46 });
-        var word = new Label { Text = service == "Parcel" ? L("PARCEL", "پارسل") : "RIDE", FontAttributes = FontAttributes.Bold, FontSize = 16, TextColor = C("#16A34A"), HorizontalTextAlignment = TextAlignment.Center };
+        var word = new Label { Text = service == "Parcel" ? L("DELIVERY", "ڈیلیوری") : "RIDE", FontAttributes = FontAttributes.Bold, FontSize = 16, TextColor = C("#16A34A"), HorizontalTextAlignment = TextAlignment.Center };
         var stack = new VerticalStackLayout { Spacing = 2, Padding = new Thickness(8, 8), Children = { art, word } };
         var ride = new Border
         {
@@ -510,7 +536,9 @@ public partial class Home
         }
         var sheet = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(14, 10, 14, 16), BackgroundColor = Colors.White };
         sheet.Add(ModeRow());
-        var classes = service == "Parcel" ? new List<string> { "Parcel" } : VehicleChoices().Where(type => type != "Parcel").ToList();
+        var classes = service == "Parcel"
+            ? new List<string> { "Bike", "Rickshaw" }
+            : VehicleChoices().Where(type => type != "Parcel").ToList();
         var prices = new Dictionary<string, Label>();
         sheet.Add(VehicleRow(classes, prices));
         var fareRow = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 10 };
@@ -518,7 +546,7 @@ public partial class Home
         void PaintFare(long fare)
         {
             auto.Text = L("Auto accept offers at Rs. ", "اس کرایے پر خود قبول کریں Rs. ") + Rupees(fare);
-            if (prices.TryGetValue(service == "Parcel" ? "Parcel" : vehicle, out var price)) price.Text = Rupees(fare);
+            if (prices.TryGetValue(vehicle, out var price)) price.Text = Rupees(fare);
         }
         fareRow.Add(FareBand(estimate, PaintFare));
         fareRow.Add(MintCheck(() => _ = Run(ConfirmBooking)));
@@ -605,11 +633,16 @@ public partial class Home
         var row = new HorizontalStackLayout { Spacing = 8 };
         foreach (var type in classes)
         {
-            bool selected = type == (service == "Parcel" ? "Parcel" : vehicle);
+            bool selected = type == vehicle;
             long fare = classEstimates.TryGetValue(type, out var priced) ? (long)priced.Num("fare") : -1;
             if (selected && offeredFarePaisa is long custom) fare = custom;
             var stack = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(4, 8), WidthRequest = 86 };
             stack.Add(new Image { Source = type == "Parcel" ? "service_parcel" : type == "Rickshaw" ? "vehicle_rickshaw" : type == "Bike" ? "vehicle_bike" : "vehicle_car", HeightRequest = 36, Aspect = Aspect.AspectFit });
+            stack.Add(new Label
+            {
+                Text = service == "Parcel" && type == "Bike" ? L("Small", "چھوٹا") : service == "Parcel" && type == "Rickshaw" ? L("Large", "بڑا") : VehicleName(type),
+                FontSize = 12, TextColor = C("#374151"), HorizontalTextAlignment = TextAlignment.Center
+            });
             var price = new Label { Text = fare < 0 ? "—" : Rupees(fare), FontSize = 14, FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None, TextColor = selected ? C("#111827") : C("#9CA3AF"), HorizontalTextAlignment = TextAlignment.Center };
             prices[type] = price;
             stack.Add(price);
@@ -624,8 +657,12 @@ public partial class Home
             {
                 if (selected) return;
                 string previousService = service, previousVehicle = vehicle;
-                service = picked == "Parcel" ? "Parcel" : "Ride";
-                vehicle = picked == "Parcel" ? "Bike" : picked;
+                if (service == "Parcel") vehicle = picked is "Bike" or "Rickshaw" ? picked : "Bike";
+                else
+                {
+                    service = picked == "Parcel" ? "Parcel" : "Ride";
+                    vehicle = picked == "Parcel" ? "Bike" : picked;
+                }
                 if (classEstimates.TryGetValue(picked, out var cached))
                 {
                     estimate = cached;

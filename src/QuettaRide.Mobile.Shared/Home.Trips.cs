@@ -395,7 +395,7 @@ public partial class Home
             string source=ride.Str("paymentChoice");
             if(source is "JazzCash" or "Easypaisa" or "Bank")
                 Link(L("Fund wallet","والیٹ میں رقم جمع کریں"),PaymentLabel(source),()=>Funding(source,id));
-            Button(L("Pay fare from wallet", "والیٹ سے کرایہ ادا کریں"), async () =>
+            Button(L("Use my credits", "میرے کریڈٹ استعمال کریں"), async () =>
             {
                 if (!await DisplayAlertAsync(L("Pay fare", "کرایہ ادا کریں"),ride["quote"].Money("fare"),
                     L("Pay", "ادا کریں"), L("Back", "واپس"))) return;
@@ -492,9 +492,56 @@ public partial class Home
         }
         var plate = Partner ? Field(L("Vehicle registration", "گاڑی کا رجسٹریشن نمبر"), profile.Str("plate")) : null;
         if (plate != null) plate.MaxLength = 24;
+        Entry? father = null, address = null, phone2 = null, licence = null, licenceFrom = null, licenceTo = null, licenceBy = null, home = null, signed = null;
+        Switch? alsoDelivery = null, agreed = null;
+        var phoneUse = "Same";
+        if (Partner)
+        {
+            JsonNode dossier = new JsonObject();
+            try { dossier = await api.Call("partner/dossier"); } catch (Exception) { }
+            Section(L("Rider file", "رائیڈر فائل"));
+            Body.Add(Caption(L("Optional for now. Fill what you have. You can add the rest later.", "ابھی ضروری نہیں۔ جو معلومات ہوں درج کریں، باقی بعد میں۔")));
+            father = Field(L("Father name", "والد کا نام"), dossier.Str("fatherName"));
+            address = Field(L("Address", "پتہ"), dossier.Str("address"));
+            phone2 = Field(L("Second phone", "دوسرا نمبر"), dossier.Str("phone2"), Keyboard.Telephone);
+            var kind = dossier.Str("phone2Kind");
+            if (kind.Length > 0) phoneUse = kind;
+            Button? phoneUseButton = null;
+            phoneUseButton = ActionButton(L("Second number: ", "دوسرا نمبر: ") + phoneUse, async () =>
+            {
+                var selected = await SelectOption(L("How should we use the second number?", "دوسرا نمبر کس کام کا ہے؟"), ["Same", "Call", "WhatsApp"], x => x switch
+                {
+                    "Call" => L("Call", "کال"),
+                    "WhatsApp" => "WhatsApp",
+                    _ => L("Same as the first", "پہلے نمبر جیسا")
+                });
+                if (selected != null) { phoneUse = selected; phoneUseButton!.Text = L("Second number: ", "دوسرا نمبر: ") + selected; }
+            }, true);
+            Body.Add(phoneUseButton);
+            licence = Field(L("Licence number", "لائسنس نمبر"), dossier.Str("licence"));
+            licenceFrom = Field(L("Licence start", "لائسنس کی شروعات"), dossier.Str("licenceFrom"));
+            licenceTo = Field(L("Licence expiry", "لائسنس کی میعاد"), dossier.Str("licenceTo"));
+            licenceBy = Field(L("Licence issued by", "لائسنس جاری کرنے والا"), dossier.Str("licenceBy"));
+            home = Field(L("Home address", "گھر کا پتہ"), dossier.Str("home"));
+            signed = Field(L("Type your name to sign", "دستخط کے لیے اپنا نام لکھیں"), dossier.Str("signedName"));
+            alsoDelivery = new Switch { IsToggled = dossier["alsoDelivery"]?.GetValue<bool>() == true };
+            agreed = new Switch { IsToggled = dossier["agreed"]?.GetValue<bool>() == true };
+            Body.Add(Caption(L("Also do delivery (bike or rickshaw)", "ڈیلیوری بھی کروں گا (بائیک یا رکشہ)")));
+            Body.Add(alsoDelivery);
+            Body.Add(Caption(L("I agree to the terms", "میں شرائط مانتا ہوں")));
+            Body.Add(agreed);
+        }
         Button(L("Save profile", "پروفائل محفوظ کریں"), async () =>
         {
             await api.Call("me", new { name = name.Text, plate = plate?.Text, vehicleType=Partner?profileVehicle:null });
+            if (Partner)
+                await api.Call("partner/dossier", new
+                {
+                    fatherName = father?.Text ?? "", address = address?.Text ?? "", phone2 = phone2?.Text ?? "", phone2Kind = phoneUse,
+                    licence = licence?.Text ?? "", licenceFrom = licenceFrom?.Text ?? "", licenceTo = licenceTo?.Text ?? "",
+                    licenceBy = licenceBy?.Text ?? "", home = home?.Text ?? "", signedName = signed?.Text ?? "",
+                    alsoDelivery = alsoDelivery?.IsToggled == true, agreed = agreed?.IsToggled == true
+                });
             await Account();
             Feedback(L("Profile saved", "پروفائل محفوظ ہوگئی"));
         });
