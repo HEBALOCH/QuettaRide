@@ -172,7 +172,7 @@ public partial class Home
             stack.Add(label);
             if (classEstimates.TryGetValue(type, out var priced))
             {
-                var price = Copy("Rs. " + (priced.Num("fare") / 100m).ToString("0.##"), 16, true);
+                var price = Copy("Rs. " + (priced.Num("fare") / 100.0).ToString("0.##"), 16, true);
                 price.HorizontalTextAlignment = TextAlignment.Center;
                 price.TextColor = C(selected ? "#15803D" : "#6B7280");
                 stack.Add(price);
