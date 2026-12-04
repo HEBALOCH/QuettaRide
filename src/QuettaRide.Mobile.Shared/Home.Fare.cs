@@ -29,14 +29,17 @@ public partial class Home
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
             RowSpacing = 0
         };
-        var higher = OfferStep(true);
-        var amount = new Label
+        Button higher = new();
+        Label amount = new();
+        Button lower = new();
+        higher = OfferStep(true);
+        amount = new Label
         {
             FontSize = 30, FontAttributes = FontAttributes.Bold,
             HorizontalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Center
         };
         amount.SetAppThemeColor(Label.TextColorProperty, C("#15803D"), C("#86EFAC"));
-        var lower = OfferStep(false);
+        lower = OfferStep(false);
         band.Add(higher, 0, 0);
         band.Add(amount, 0, 1);
         band.Add(lower, 0, 2);

@@ -22,7 +22,7 @@ public partial class Home
                 Padding = new Thickness(2, 14)
             };
             var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => { Drawer.IsVisible = false; _ = Run(act); };
+            tap.Tapped += async (_, _) => { Drawer.IsVisible = false; await Run(act); };
             label.GestureRecognizers.Add(tap);
             SemanticProperties.SetDescription(label, title);
             MenuItems.Add(label);

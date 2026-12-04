@@ -13,7 +13,7 @@ public partial class Home
         var title = Copy(L("Balance", "بیلنس"), 14);
         title.TextColor = Colors.White;
         title.HorizontalTextAlignment = TextAlignment.Center;
-        var amount = Copy("Rs. " + (wallet.Num("available") / 100m).ToString("0.##"), 28, true);
+        var amount = Copy("Rs. " + (wallet.Num("available") / 100.0).ToString("0.##"), 28, true);
         amount.TextColor = Colors.White;
         amount.HorizontalTextAlignment = TextAlignment.Center;
         balance.Add(title);
