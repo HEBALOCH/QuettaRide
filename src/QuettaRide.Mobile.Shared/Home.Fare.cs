@@ -24,23 +24,44 @@ public partial class Home
         long step = (long)quote.Num("offerStepPaisa");
         long minimum = Math.Max(1, (long)quote["fareDetails"].Num("minimumOfferPaisa"));
         long maximum = (long)quote.Num("maximumOfferPaisa");
-        var row = new HorizontalStackLayout { Spacing = 12 };
-        var minus = StepButton("−", L("Decrease fare", "کرایہ کم کریں"));
-        var plus = StepButton("+", L("Increase fare", "کرایہ بڑھائیں"));
-        minus.Clicked += (_, _) => Change(-step);
-        plus.Clicked += (_, _) => Change(step);
-        row.Add(minus);
-        row.Add(plus);
-        Refresh();
-        return row;
-
-        Button StepButton(string sign, string description)
+        var band = new Grid
         {
-            var button = new Button { Text = $"{sign}{step / 100m:0.##}", MinimumWidthRequest = 70, MinimumHeightRequest = 48,
-                CornerRadius = 13, FontAttributes = FontAttributes.Bold };
-            button.SetAppThemeColor(BackgroundColorProperty, C("#EAF1FB"), C("#253A56"));
-            button.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C("#234670"), C("#D6E6FF"));
-            SemanticProperties.SetDescription(button, $"{description} · PKR {step / 100m:0.##}");
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
+            RowSpacing = 0
+        };
+        var higher = OfferStep(true);
+        var amount = new Label
+        {
+            FontSize = 30, FontAttributes = FontAttributes.Bold,
+            HorizontalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Center
+        };
+        amount.SetAppThemeColor(Label.TextColorProperty, C("#15803D"), C("#86EFAC"));
+        var lower = OfferStep(false);
+        band.Add(higher, 0, 0);
+        band.Add(amount, 0, 1);
+        band.Add(lower, 0, 2);
+        var frame = new Border
+        {
+            Content = band, StrokeThickness = 0, Padding = new Thickness(8, 4),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }
+        };
+        frame.SetAppThemeColor(BackgroundColorProperty, C("#DCFCE7"), C("#14532D"));
+        Refresh();
+        return frame;
+
+        Button OfferStep(bool up)
+        {
+            var button = new Button
+            {
+                FontSize = 14, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
+                BackgroundColor = Colors.Transparent, Padding = new Thickness(4, 0), MinimumHeightRequest = 36,
+                HorizontalOptions = LayoutOptions.Fill
+            };
+            button.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C("#166534"), C("#BBF7D0"));
+            button.Clicked += (_, _) => Change(up ? step : -step);
+            SemanticProperties.SetDescription(button, up
+                ? L("Higher fare for a faster pickup", "زیادہ کرایہ، جلدی پک اپ")
+                : L("Lower fare for a longer wait", "کم کرایہ، زیادہ انتظار"));
             return button;
         }
 
@@ -57,10 +78,19 @@ public partial class Home
         void Refresh()
         {
             long current = currentFare();
-            minus.IsEnabled = Allowed(current - step);
-            plus.IsEnabled = Allowed(current + step);
-            minus.Opacity = minus.IsEnabled ? 1 : .45;
-            plus.Opacity = plus.IsEnabled ? 1 : .45;
+            amount.Text = "Rs. " + (current / 100m).ToString("0.##");
+            long up = current + step;
+            long down = current - step;
+            higher.Text = Allowed(up)
+                ? (up / 100m).ToString("0.##") + "   " + L("faster pickup", "جلدی پک اپ")
+                : L("Top fare", "زیادہ سے زیادہ کرایہ");
+            lower.Text = Allowed(down)
+                ? (down / 100m).ToString("0.##") + "   " + L("longer wait", "زیادہ انتظار")
+                : L("Lowest fare", "کم سے کم کرایہ");
+            higher.IsEnabled = Allowed(up);
+            lower.IsEnabled = Allowed(down);
+            higher.Opacity = higher.IsEnabled ? 1 : .4;
+            lower.Opacity = lower.IsEnabled ? 1 : .4;
         }
     }
 

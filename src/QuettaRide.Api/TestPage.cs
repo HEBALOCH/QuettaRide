@@ -2,22 +2,11 @@ namespace QuettaRide;
 
 internal static class TestPage
 {
-    public static IResult Render(HttpContext context, string root)
+    public static IResult Render(HttpContext context)
     {
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
-        context.Response.Headers.CacheControl = "no-store";
-        string page = Html.Replace("{{customerUpdated}}", Updated(root, "Customer"))
-                          .Replace("{{riderUpdated}}", Updated(root, "Rider"));
-        return Results.Content(page, "text/html; charset=utf-8");
-    }
-
-    private static string Updated(string root, string role)
-    {
-        var apk = new FileInfo(Path.Combine(root, "mobile-test-releases", "current", $"QuettaRide-{role}-Test.apk"));
-        if (!apk.Exists) return "Download currently unavailable";
-        var updated = new DateTimeOffset(apk.LastWriteTimeUtc).ToOffset(TimeSpan.FromHours(5));
-        return FormattableString.Invariant($"Last updated <time datetime='{updated:O}'>{updated:dd MMM yyyy, h:mm tt} PKT</time>");
+        return Results.Content(Html, "text/html; charset=utf-8");
     }
 
     private const string Html = """
@@ -35,19 +24,19 @@ article{display:flex;flex-direction:column}article p{flex:1}a,button,input{font:
 a{display:block;text-align:center;background:#0a2b5c;color:white;text-decoration:none;border-radius:9px;padding:.7rem}
 a:hover{background:#082044}button{background:#e2e8f0;border:1px solid #9fabbd;color:#13243e;border-radius:8px;cursor:pointer;padding:.55rem .8rem}
 label{display:block;font-size:.91rem;font-weight:650;margin:.9rem 0 .35rem}.field{display:flex;gap:.4rem}input{min-width:0;width:100%;border:1px solid #9fabbd;border-radius:8px;padding:.45rem;font-family:monospace}
-.updated{display:block;margin-top:.4rem;color:#46556a}.guide ol{padding-left:1.4rem;margin-bottom:0}.guide li+li{margin-top:.55rem}#status{min-height:1.6em;color:#384559;margin-top:1rem}
+.guide ol{padding-left:1.4rem;margin-bottom:0}.guide li+li{margin-top:.55rem}#status{min-height:1.6em;color:#384559;margin-top:1rem}
 :focus-visible{outline:3px solid #a45707;outline-offset:3px}[hidden]{display:none!important}
 </style></head><body><header><div><span aria-hidden="true">◆</span> Quetta Ride</div></header>
 <main><h1>Test a ride together</h1><p>Choose a role on each Android phone. You can test from different cities using the simulated pickup in Quetta.</p>
 <p id="status" role="status">Open the full invitation link to load your sign-in codes.</p>
 <section class="apps" aria-label="Test apps">
-<article><h2>Customer</h2><p>Request a ride, choose your rider and check the fare.</p>
+<article><h2>Live customer app</h2><p>Use this when the private test server is closed. Sign in with your own mobile number.</p>
+<a href="/downloads/QuettaRide-Customer.apk" download>Download live customer app</a></article>
+<article><h2>Customer test</h2><p>Request a ride, choose your rider and check the fare. Only works while a test session is open.</p>
 <a href="/downloads/QuettaRide-Customer-Test.apk" download>Download customer APK</a>
-<small class="updated">{{customerUpdated}}</small>
 <div class="credentials" hidden><label for="customer">Customer testing code</label><div class="field"><input id="customer" readonly spellcheck="false"><button data-copy="customer" aria-label="Copy customer code">Copy</button></div></div></article>
 <article><h2>Rider</h2><p>Go online, make an offer and complete the trip.</p>
 <a href="/downloads/QuettaRide-Rider-Test.apk" download>Download rider APK</a>
-<small class="updated">{{riderUpdated}}</small>
 <div class="credentials" hidden><label for="rider">Rider testing code</label><div class="field"><input id="rider" readonly spellcheck="false"><button data-copy="rider" aria-label="Copy rider code">Copy</button></div></div></article>
 </section>
 <section class="guide"><h2>Your first test ride</h2><ol>

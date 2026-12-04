@@ -44,15 +44,36 @@ public partial class Home
         }catch(Exception){ /* Booking remains available when secure device storage is unavailable. */ }
     }
 
-    async Task RememberDestination(JsonNode place)
+    async Task RememberPlace(string key, JsonNode place, int limit)
     {
-        if(placesKey.Length==0)return;
-        var recent=new JsonArray {place.DeepClone()};
-        if(savedPlaces["recent"] is JsonArray old)
-            foreach(var item in old.OfType<JsonObject>())
-                if(recent.Count<5 && (item.Num("lat")!=place.Num("lat") || item.Num("lng")!=place.Num("lng")))recent.Add(item.DeepClone());
-        savedPlaces["recent"]=recent;
-        try{await SecureStorage.SetAsync(placesKey,savedPlaces.ToJsonString());}catch(Exception){ }
+        if (placesKey.Length == 0) return;
+        var recent = new JsonArray { place.DeepClone() };
+        if (savedPlaces[key] is JsonArray old)
+            foreach (var item in old.OfType<JsonObject>())
+                if (recent.Count < limit && (item.Num("lat") != place.Num("lat") || item.Num("lng") != place.Num("lng"))) recent.Add(item.DeepClone());
+        savedPlaces[key] = recent;
+        try { await SecureStorage.SetAsync(placesKey, savedPlaces.ToJsonString()); } catch (Exception) { }
+    }
+
+    Task RememberDestination(JsonNode place) => RememberPlace("recent", place, 5);
+    Task RememberPickup(JsonNode place) => RememberPlace("pickups", place, 5);
+
+    async Task SaveNamedPlace(JsonNode place)
+    {
+        if (placesKey.Length == 0) throw new InvalidOperationException(L("Sign in again to save places.", "مقام محفوظ کرنے کے لیے دوبارہ سائن ان کریں۔"));
+        Start("save-place", L("Save this place", "یہ مقام محفوظ کریں"));
+        Card(Stat(L("Selected place", "منتخب مقام"), place.Str("name")));
+        async Task Store(string key)
+        {
+            var data = (JsonObject)savedPlaces.DeepClone();
+            data[key] = place.DeepClone();
+            await SecureStorage.SetAsync(placesKey, data.ToJsonString());
+            savedPlaces = data;
+            await Dashboard();
+        }
+        Button(L("Save as Home", "گھر محفوظ کریں"), () => Store("home"));
+        Button(L("Save as Work", "دفتر محفوظ کریں"), () => Store("work"), true);
+        Back();
     }
 
     Task SavedPlaces()

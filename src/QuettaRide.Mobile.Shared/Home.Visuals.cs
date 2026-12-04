@@ -157,7 +157,7 @@ public partial class Home
         Body.Add(Panel(row, 14));
     }
 
-    void VehiclePicker(IEnumerable<string> available)
+    void VehiclePicker(IEnumerable<string> available, bool requote = false)
     {
         var grid = new Grid { ColumnSpacing = 6 };
         foreach (var type in available.Distinct())
@@ -170,9 +170,21 @@ public partial class Home
             var label = Copy(VehicleName(type), 15, selected);
             label.HorizontalTextAlignment = TextAlignment.Center;
             stack.Add(label);
-            var indicator = new BoxView { HeightRequest = 3, WidthRequest = 18, CornerRadius = 2,
-                HorizontalOptions = LayoutOptions.Center, Opacity = selected ? 1 : 0 };
-            indicator.SetAppThemeColor(BoxView.ColorProperty, C("#234373"), C("#b8c7de"));
+            if (classEstimates.TryGetValue(type, out var priced))
+            {
+                var price = Copy("Rs. " + (priced.Num("fare") / 100m).ToString("0.##"), 16, true);
+                price.HorizontalTextAlignment = TextAlignment.Center;
+                price.TextColor = C(selected ? "#15803D" : "#6B7280");
+                stack.Add(price);
+            }
+            else if (type != "Parcel")
+            {
+                var missing = Caption(L("Fare not set", "کرایہ نہیں"));
+                missing.HorizontalTextAlignment = TextAlignment.Center;
+                stack.Add(missing);
+            }
+            var indicator = new BoxView { HeightRequest = 3, WidthRequest = 28, CornerRadius = 2,
+                HorizontalOptions = LayoutOptions.Center, Opacity = selected ? 1 : 0, Color = C("#16A34A") };
             stack.Add(indicator);
             var content = new Grid();
             AutomationProperties.SetIsInAccessibleTree(stack, false);
@@ -182,15 +194,38 @@ public partial class Home
             SemanticProperties.SetDescription(action, VehicleName(type) + (selected ? L(", selected", "، منتخب") : ""));
             action.Clicked += (_, _) =>
             {
-                if (!selected) _ = Run(async () => { service=type=="Parcel"?"Parcel":"Ride";vehicle=type=="Parcel"?"Bike":type;await Dashboard(); });
+                if (selected) return;
+                string previousService = service, previousVehicle = vehicle;
+                _ = Run(async () =>
+                {
+                    service = type == "Parcel" ? "Parcel" : "Ride";
+                    vehicle = type == "Parcel" ? "Bike" : type;
+                    if (requote && classEstimates.TryGetValue(type, out var cached))
+                    {
+                        estimate = cached;
+                        offeredFarePaisa = null;
+                        await LoadAvailability();
+                        ShowQuote();
+                        return;
+                    }
+                    if (requote && type != "Parcel" && !CustomerVehicleTypes().Contains(type))
+                    {
+                        service = previousService;
+                        vehicle = previousVehicle;
+                        throw new InvalidOperationException(L(VehicleName(type) + " fare is not published yet. Ask the office to set this vehicle rate.",
+                            VehicleName(type) + " کا کرایہ ابھی شائع نہیں ہوا۔ دفتر سے یہ شرح مقرر کروائیں۔"));
+                    }
+                    if (requote && pickup != null && destination != null) await RequestOffer();
+                    else await Dashboard();
+                });
             };
             content.Add(action);
             var tile = Panel(content, 0, 15);
             tile.StrokeThickness = selected ? 2 : 1;
             if (selected)
             {
-                tile.SetAppThemeColor(BackgroundColorProperty, C("#e6eaf1"), C("#293548"));
-                tile.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#395175")), new SolidColorBrush(C("#a8b9d3")));
+                tile.SetAppThemeColor(BackgroundColorProperty, C("#DCFCE7"), C("#14532D"));
+                tile.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#16A34A")), new SolidColorBrush(C("#86EFAC")));
             }
             grid.Add(tile, column, 0);
         }

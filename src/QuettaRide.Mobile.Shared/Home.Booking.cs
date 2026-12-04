@@ -5,6 +5,8 @@ namespace QuettaRide.Mobile;
 public partial class Home
 {
     bool DevelopmentMap => info["development"]?.GetValue<bool>() == true;
+    string placeTab = "map";
+    readonly System.Collections.Generic.Dictionary<string, JsonNode> classEstimates = new();
 
     void CustomerHome()
     {
@@ -17,7 +19,27 @@ public partial class Home
         if(service=="Parcel")_ = ParcelBooking();
         if(otherPassenger && service=="Ride" && (passengerName.Trim().Length==0 || passengerPhone.Trim().Length==0))
             throw new InvalidOperationException(L("Enter the passenger’s name and mobile number.","مسافر کا نام اور موبائل نمبر درج کریں۔"));
-        estimate=await api.Call("customer/quotes",new{pickup,destination,vehicleType=vehicle,serviceType=service,promoCode=service=="Ride"?bookingPromo:null});
+        string promo = service=="Ride" && bookingPromo.Trim().Length>0 ? bookingPromo.Trim() : "";
+        async Task<JsonNode> QuoteOne(string type, string kind)
+        {
+            return await api.Call("customer/quotes", new { pickup, destination, vehicleType = type, serviceType = kind, promoCode = promo.Length==0 ? null : promo });
+        }
+        string selected = service=="Parcel" ? "Bike" : vehicle;
+        estimate = await QuoteOne(selected, service);
+        classEstimates.Clear();
+        classEstimates[service=="Parcel" ? "Parcel" : selected] = estimate;
+        quotedPromo = promo;
+        if (service=="Ride")
+        {
+            var others = CustomerVehicleTypes().Where(type => type != "Parcel" && type != selected).ToArray();
+            var found = new System.Collections.Concurrent.ConcurrentDictionary<string, JsonNode>();
+            await Task.WhenAll(others.Select(async type =>
+            {
+                try { found[type] = await QuoteOne(type, "Ride"); }
+                catch (HttpRequestException) { }
+            }));
+            foreach (var pair in found) classEstimates[pair.Key] = pair.Value;
+        }
         offeredFarePaisa=null;
         await LoadAvailability();
         companies=FeatureOn("Company")?await api.Call("customer/companies"):new JsonArray();billingCompanyId=null;
@@ -31,9 +53,45 @@ public partial class Home
             throw new InvalidOperationException(L("Get a fare estimate first.", "پہلے کرایہ معلوم کریں۔"));
         bool chooseRider = estimate.Str("serviceType") == "Ride" && FeatureOn("RiderChoice");
         Start("quote", chooseRider ? L("Review your fare", "اپنا کرایہ دیکھیں") : L("Confirm booking", "بکنگ کی تصدیق"));
+        ShowTripMap(estimate);
+        var modes = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) }, ColumnSpacing = 8 };
+        void Mode(string kind, string label, int column)
+        {
+            bool on = service == kind;
+            var button = new Button
+            {
+                Text = label, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
+                CornerRadius = 18, BackgroundColor = on ? C("#16A34A") : C("#F3F4F6"),
+                TextColor = on ? Colors.White : C("#374151")
+            };
+            button.Clicked += (_, _) => _ = Run(async () =>
+            {
+                if (service == kind) return;
+                if (kind == "Parcel" && !CustomerVehicleTypes().Contains("Parcel"))
+                    throw new InvalidOperationException(L("Parcel delivery is not open yet.", "پارسل ابھی نہیں کھلی۔"));
+                if (kind == "Parcel" && !await DisplayAlertAsync(L("Switch to delivery?", "ترسیل پر جائیں؟"),
+                    L("This sends a parcel by bike instead of booking a passenger ride.", "یہ مسافر کی بجائے بائیک پر پارسل بھیجے گا۔"),
+                    L("Yes, delivery", "ہاں، ترسیل"), L("No, stay", "نہیں"))) return;
+                var previousService = service;
+                var previousVehicle = vehicle;
+                service = kind;
+                if (kind == "Parcel") vehicle = "Bike";
+                else if (!CustomerVehicleTypes().Contains(vehicle)) vehicle = CustomerVehicleTypes().FirstOrDefault(type => type != "Parcel") ?? "Bike";
+                try { await RequestOffer(); }
+                catch { service = previousService; vehicle = previousVehicle; throw; }
+            });
+            modes.Add(button, column, 0);
+        }
+        Mode("Ride", L("Ride", "سواری"), 0);
+        Mode("Parcel", L("Delivery", "ترسیل"), 1);
+        Body.Add(modes);
+        Button(PaymentLabel(chosenPayment), PaymentOptions, true);
+        var classes = service == "Parcel"
+            ? new List<string> { "Parcel" }
+            : VehicleChoices().Where(type => type != "Parcel").ToList();
+        if (classes.Count > 0) VehiclePicker(classes, true);
         bool adjustable = estimate.Num("offerStepPaisa") > 0 && estimate["fareDetails"] != null;
         Route(estimate, adjustable);
-        ShowTripMap(estimate);
         FareDetails(estimate, reviewingOffer: adjustable);
         var pickupNote=Field(L("Pickup note (optional)","پک اپ کی ہدایت (اختیاری)"),note);
         pickupNote.MaxLength=200;pickupNote.TextChanged+=(_,e)=>note=e.NewTextValue??"";
@@ -43,7 +101,16 @@ public partial class Home
             : L("Fixed fare. Free cancellation before the trip starts.", "کرایہ مقرر ہے۔ سفر شروع ہونے سے پہلے منسوخی مفت ہے۔"));
         if(chosenPayment=="Cash")BillingChoice(estimate);
         else Card(Stat(L("Payment","ادائیگی"),PaymentLabel(chosenPayment)));
-        if(otherPassenger && service=="Ride")Card(Stat(L("Passenger","مسافر"), passengerName));
+        if(service=="Parcel") ParcelFields();
+        else if(otherPassenger && service=="Ride"){
+            var name=Field(L("Passenger name","مسافر کا نام"),passengerName);name.MaxLength=80;name.TextChanged+=(_,e)=>passengerName=e.NewTextValue??"";
+            var phone=Field(L("Passenger mobile number","مسافر کا موبائل نمبر"),passengerPhone,Keyboard.Telephone);phone.MaxLength=20;phone.TextChanged+=(_,e)=>passengerPhone=e.NewTextValue??"";
+        }
+        else if(service=="Ride"){
+            var promo=Field(L("Promo code (optional)","پرومو کوڈ"),bookingPromo);promo.MaxLength=32;promo.TextChanged+=(_,e)=>bookingPromo=e.NewTextValue??"";
+            promo.Unfocused += (_, _) => { if (bookingPromo.Trim() != quotedPromo) _ = Run(RequestOffer); };
+        }
+        if(service=="Ride")Button(otherPassenger?L("Book for myself","اپنے لیے بک کریں"):L("Book for someone else","کسی اور کے لیے"),()=>{otherPassenger=!otherPassenger;ShowQuote();return Task.CompletedTask;},true);
         if (estimate.Str("provider").Length > 0) Text(estimate.Str("provider"), 13);
         if (chooseRider) Text(L("Find riders at this fare, then choose the profile you want to book.",
             "اس کرائے پر دستیاب رائیڈرز تلاش کریں، پھر اپنی پسند کا رائیڈر منتخب کریں۔"), 15);
@@ -106,13 +173,18 @@ public partial class Home
             addressBack = onBack;
             searchPickup = mapPickup ?? pickup;
             searchDestination = mapDestination ?? destination;
+            bool hasSaved = savedPlaces["home"] != null || savedPlaces["work"] != null
+                || savedPlaces["recent"] is JsonArray { Count: > 0 }
+                || savedPlaces["pickups"] is JsonArray { Count: > 0 };
+            placeTab = hasSaved ? "recent" : "map";
         }
         choosingOrigin = origin;
         Start("search", origin ? L("Choose pickup", "روانگی منتخب کریں") : L("Choose destination", "منزل منتخب کریں"));
         async Task Pick(JsonNode value)
         {
             if (addressPicked != null) { await addressPicked(value); return; }
-            if (origin) pickup = value; else {destination = value;await RememberDestination(value);}
+            if (origin) { pickup = value; await RememberPickup(value); }
+            else { destination = value; await RememberDestination(value); }
             await Dashboard();
         }
         var field = Field(L("Search place or landmark", "جگہ یا نشانی تلاش کریں"), searchTerm);
@@ -120,6 +192,51 @@ public partial class Home
         field.ReturnType = ReturnType.Search;
         field.MaxLength = 100;
         field.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+        var tabs = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 6
+        };
+        void Tab(string id, string label, int column)
+        {
+            bool on = placeTab == id;
+            var button = new Button
+            {
+                Text = label, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None, CornerRadius = 18,
+                BackgroundColor = on ? C("#16A34A") : C("#F3F4F6"), TextColor = on ? Colors.White : C("#374151")
+            };
+            button.Clicked += (_, _) =>
+            {
+                if (placeTab == id) return;
+                placeTab = id;
+                _ = Run(() => Choose(origin, true));
+            };
+            tabs.Add(button, column, 0);
+        }
+        Tab("recent", L("Recent", "حالیہ"), 0);
+        Tab("map", L("Map", "نقشہ"), 1);
+        Tab("search", L("Search", "تلاش"), 2);
+        Body.Add(tabs);
+        if (placeTab == "recent")
+        {
+            int shown = 0;
+            void Offer(string title, JsonNode? place)
+            {
+                if (place == null) return;
+                shown++;
+                Link(title, place.Str("name"), () => Pick(place), "service_location");
+            }
+            Offer(L("Home", "گھر"), savedPlaces["home"] as JsonObject);
+            Offer(L("Work", "دفتر"), savedPlaces["work"] as JsonObject);
+            if (savedPlaces[origin ? "pickups" : "recent"] is JsonArray list)
+                foreach (var place in list.OfType<JsonObject>())
+                {
+                    shown++;
+                    Link(place.Str("name"), L("Recent", "حالیہ"), () => Pick(place), "service_location");
+                }
+            if (shown == 0) Notice(L("No saved places yet. Use Map or Search.", "ابھی کوئی محفوظ مقام نہیں۔ نقشہ یا تلاش استعمال کریں۔"));
+            Button(L("Choose on the map", "نقشے سے چنیں"), () => { placeTab = "map"; return Choose(origin, true); }, true);
+        }
         var results = new VerticalStackLayout { Spacing = 5 };
         var status = Caption("");
         status.IsVisible = false;
@@ -159,13 +276,33 @@ public partial class Home
         {
             if (placeSearch != search) return;
             searchTerm = e.NewTextValue ?? "";
+            if (placeTab != "search" && searchTerm.Trim().Length > 0)
+            {
+                placeTab = "search";
+                _ = Run(() => Choose(origin, true));
+                return;
+            }
             _ = search.Update(searchTerm, false, DevelopmentMap);
         };
         Task Submit() => search.Update(searchTerm, true, DevelopmentMap);
-        field.Completed += (_, _) => _ = Submit();
-        Button(L("Search", "تلاش کریں"), () => { _ = Submit(); return Task.CompletedTask; });
-        Body.Add(status);
-        Body.Add(results);
+        field.Completed += (_, _) =>
+        {
+            if (placeTab == "search") { _ = Submit(); return; }
+            placeTab = "search";
+            _ = Run(() => Choose(origin, true));
+        };
+        if (placeTab == "search")
+        {
+            Button(L("Search", "تلاش کریں"), () => { _ = Submit(); return Task.CompletedTask; });
+            Body.Add(status);
+            Body.Add(results);
+        }
+        if (placeTab != "map")
+        {
+            Back(addressBack);
+            if (placeTab == "search") _ = Submit();
+            return Task.CompletedTask;
+        }
         var mapHost=new Grid();
         var address=Copy("",16,true);
         var coordinates=Caption("");
