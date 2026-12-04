@@ -23,6 +23,7 @@ public static partial class AdminEndpoints
         if(scope=="live")filtered=filtered.Where(x=>x.State=="Assigned" || x.State=="Arrived" || x.State=="InProgress");
         if(scope=="requests")filtered=filtered.Where(x=>x.State=="Searching");
         if(scope=="completed")filtered=filtered.Where(x=>x.State=="Completed");
+        if(scope=="cancelled")filtered=filtered.Where(x=>x.State=="Cancelled" || x.State=="NoRiderFound");
         var rows=await filtered.Skip(index*40).Take(41).ToListAsync();
         var fresh=DateTime.UtcNow.AddSeconds(-90);
         var online=await (from r in db.Set<Rider>() join p in db.Set<Position>() on r.AccountId equals p.RiderId
@@ -51,7 +52,7 @@ public static partial class AdminEndpoints
         if(assigned!=null)selection+=Fact("Assigned rider",assigned.Name);
         var token=Token(ctx,af);
         var route=$"<div class=record-heading><h2 class=route><span>{E(quote.Pickup)}</span><span>{E(quote.Destination)}</span></h2>{Badge(trip.State)}</div>"+
-                  "<dl class=facts>"+Fact("Service",quote.ServiceType)+Fact("Vehicle",quote.VehicleType)+selection+(quote.RentalHours>0?Fact("Rental",quote.RentalHours+" hours at "+Rules.Pkr(quote.HourlyRatePaisa)+" per hour"):"")+Fact("Quoted fare",Rules.Pkr(quote.Fare))+Fact("Routing provider",quote.Provider)+Fact("Requested (Quetta time)",Time(trip.Created))+"</dl>";
+                  "<dl class=facts>"+Fact("Service",quote.ServiceType)+Fact("Vehicle",quote.VehicleType)+selection+(quote.RentalHours>0?Fact("Rental",quote.RentalHours+" hours at "+Rules.Pkr(quote.HourlyRatePaisa)+" per hour"):"")+Fact("Quoted fare",Rules.Pkr(quote.Fare))+Fact("Routing provider",quote.Provider)+(trip.Note.Length>0?Fact(trip.Note.StartsWith("Stops:",StringComparison.Ordinal)?"Stops":"Pickup note",trip.Note):"")+Fact("Requested (Quetta time)",Time(trip.Created))+"</dl>";
         var timeline=events.Count==0?Empty("No events yet","Ride updates will appear here."):
             "<ol class=timeline>"+string.Concat(events.Select(x=>$"<li><small>{Time(x.At)}</small><strong>{E(x.Kind)}</strong><p>{E(x.Detail)}</p></li>"))+"</ol>";
         var body=new StringBuilder("<section class=panel>"+route+"</section>"+Panel("Activity",timeline));

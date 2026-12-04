@@ -22,7 +22,7 @@
         </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
-        <Grid Padding="17,10" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+        <Grid x:Name="TopBar" Padding="17,10" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                     <GradientStop Color="#0C2042" Offset="0"/>
@@ -50,6 +50,7 @@
             <VerticalStackLayout x:Name="Body" Padding="18,22,18,28" Spacing="14" MaximumWidthRequest="650"
                                  HorizontalOptions="Fill"/>
         </ScrollView>
+        <Grid x:Name="Stage" Grid.RowSpan="4" IsVisible="False" />
         <Border x:Name="MessageBar" Grid.Row="2" StrokeThickness="0" Padding="16,10" IsVisible="False">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <ActivityIndicator x:Name="Spinner" IsVisible="False" Color="{AppThemeBinding Light=#123364, Dark=#a5bee4}"

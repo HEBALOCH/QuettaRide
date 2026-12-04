@@ -69,6 +69,18 @@ public static class MobileEndpoints
         m.MapGet("/history",async(int? page,ClaimsPrincipal u,RideDb db)=>await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id
             where (t.CustomerId==u.Id()||t.RiderId==u.Id()) && t.State=="Completed"
             orderby t.Created descending, t.Id descending select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType,q.RentalHours}).Skip(Math.Clamp(page??0,0,10000)*30).Take(30).ToListAsync());
+        c.MapGet("/bookings",async(string? tab,int? page,ClaimsPrincipal u,RideDb db)=>{
+            var index=Math.Clamp(page??0,0,10000);
+            if(tab is not ("progress" or "done"))return Results.Ok(Array.Empty<object>());
+            var trips=db.Set<Trip>().Where(t=>t.CustomerId==u.Id());
+            trips=tab=="progress"
+                ? trips.Where(t=>t.State=="Searching"||t.State=="Assigned"||t.State=="Arrived"||t.State=="InProgress")
+                : trips.Where(t=>t.State=="Completed"||t.State=="Cancelled"||t.State=="NoRiderFound");
+            var rows=await (from t in trips join q in db.Set<Quote>() on t.QuoteId equals q.Id
+                orderby t.Created descending, t.Id descending
+                select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType}).Skip(index*30).Take(30).ToListAsync();
+            return Results.Ok(rows);
+        });
         m.MapGet("/trips/{id:guid}",async(Guid id,ClaimsPrincipal u,Rides rides,RideDb db)=>{var t=await Owned(id,u,db);return await rides.View(t,u.Id());});
         m.MapPost("/trips/{id:guid}",(Guid id,TripCommand req,ClaimsPrincipal u,Rides rides)=>rides.Command(u.Id(),id,req));
         m.MapPost("/trips/{id:guid}/support",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{await Owned(id,u,db);var s=new Ticket{TripId=id,AccountId=u.Id(),Message=Rules.Required(req.Message,1200),Created=DateTime.UtcNow};db.Add(s);return new{s.Id,s.Status};});

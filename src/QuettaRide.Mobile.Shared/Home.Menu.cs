@@ -4,6 +4,7 @@ public partial class Home
 {
     void OpenMenu(object? sender,EventArgs _)
     {
+        if (!Partner) { CustomerDrawer(); return; }
         MenuItems.Clear();
         if (MenuItems.Parent is ScrollView sheet)
             sheet.BackgroundColor = Color.FromArgb(Partner ? "#12233D" : "#128A3E");
@@ -66,49 +67,6 @@ public partial class Home
     void CloseMenu(object? sender,TappedEventArgs _)=>Drawer.IsVisible=false;
 
     string bookingsTab = "progress";
-    async Task BookingsHome()
-    {
-        if (Partner) { await History(); return; }
-        Start("bookings", L("Bookings", "بکنگ"));
-        var tabs = new Grid
-        {
-            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
-            ColumnSpacing = 6
-        };
-        void Tab(string id, string label, int column)
-        {
-            bool on = bookingsTab == id;
-            var button = new Button
-            {
-                Text = label, FontSize = 13, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
-                CornerRadius = 12, Padding = new Thickness(4, 8),
-                BackgroundColor = on ? C("#16A34A") : C("#E5E7EB"),
-                TextColor = on ? Colors.White : C("#374151")
-            };
-            button.Clicked += (_, _) => { bookingsTab = id; _ = Run(BookingsHome); };
-            tabs.Add(button, column, 0);
-        }
-        Tab("scheduled", L("Scheduled", "شیڈول"), 0);
-        Tab("progress", L("In progress", "جاری"), 1);
-        Tab("done", L("Completed", "مکمل"), 2);
-        Body.Add(tabs);
-        if (bookingsTab == "scheduled")
-            Notice(L("Scheduled rides are not open yet. You can book a ride for now.", "شیڈول سواریاں ابھی کھلی نہیں۔ آپ ابھی سواری بک کر سکتے ہیں۔"));
-        else if (bookingsTab == "done")
-        {
-            var rows = (await api.Call("history?page=0")).AsArray();
-            if (rows.Count == 0) Notice(L("No completed rides yet.", "ابھی کوئی مکمل سواری نہیں۔"));
-            foreach (var ride in rows.OfType<JsonNode>())
-            {
-                var route = ride.Str("pickup") + (ur ? " ← " : " → ") + ride.Str("destination");
-                Link(route, string.Join(" · ", ServiceSummary(ride), State(ride.Str("state")), ride.Money("fare")), () => Details(ride.Str("id")));
-            }
-        }
-        else if (trip != null)
-            Link(State(trip.Str("state")), ServiceSummary(trip["quote"]), () => Details(trip.Str("id")));
-        else Notice(L("No ride in progress.", "کوئی جاری سواری نہیں۔"));
-        Button(L("Book a ride", "سواری بک کریں"), () => Dashboard(), true);
-    }
 
     Task CallSupport()
     {

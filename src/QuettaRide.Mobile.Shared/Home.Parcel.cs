@@ -8,22 +8,26 @@ public partial class Home
     string parcelName = "", parcelPhone = "", parcelDescription = "", parcelCod = "0";
     string deliveryTrip = "", deliveryCode = "", goodsReceived = "";
 
-    void ParcelFields()
+    void ParcelFields(Layout? host = null)
     {
-        Section(L("Parcel & recipient", "پارسل اور وصول کنندہ"));
-        var name = Field(L("Recipient name", "وصول کنندہ کا نام"), parcelName);
+        void Add(View view) => (host ?? Body).Add(view);
+        var heading = Copy(L("Parcel & recipient", "پارسل اور وصول کنندہ"), 18, true);
+        heading.Margin = new Thickness(0, 8, 0, 0);
+        Add(heading);
+        var name = Field(L("Recipient name", "وصول کنندہ کا نام"), parcelName, null, host);
         name.MaxLength = 80;
         name.TextChanged += (_, e) => parcelName = e.NewTextValue ?? "";
-        var phone = Field(L("Recipient mobile number", "وصول کنندہ کا موبائل نمبر"), parcelPhone, Keyboard.Telephone);
+        var phone = Field(L("Recipient mobile number", "وصول کنندہ کا موبائل نمبر"), parcelPhone, Keyboard.Telephone, host);
         phone.MaxLength = 24;
         phone.TextChanged += (_, e) => parcelPhone = e.NewTextValue ?? "";
-        var description = Field(L("What are you sending?", "آپ کیا بھیج رہے ہیں؟"), parcelDescription);
+        var description = Field(L("What are you sending?", "آپ کیا بھیج رہے ہیں؟"), parcelDescription, null, host);
         description.MaxLength = 240;
         description.TextChanged += (_, e) => parcelDescription = e.NewTextValue ?? "";
-        var cod = Field(L("Goods cash on delivery (PKR)", "سامان کی وصولی پر نقد رقم (روپے)"), parcelCod, Keyboard.Numeric);
+        var cod = Field(L("Goods cash on delivery (PKR)", "سامان کی وصولی پر نقد رقم (روپے)"), parcelCod, Keyboard.Numeric, host);
         cod.TextChanged += (_, e) => parcelCod = e.NewTextValue ?? "";
-        Body.Add(Caption(L("Enter zero for prepaid goods. The delivery fare is charged separately.",
-            "پہلے سے ادا شدہ سامان کے لیے صفر درج کریں۔ ڈیلیوری کا کرایہ الگ ہے۔")));
+        var hint = Caption(L("Enter zero for prepaid goods. The delivery fare is charged separately.",
+            "پہلے سے ادا شدہ سامان کے لیے صفر درج کریں۔ ڈیلیوری کا کرایہ الگ ہے۔"));
+        Add(hint);
     }
 
     static long? GoodsPaisa(string value)

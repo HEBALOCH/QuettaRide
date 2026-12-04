@@ -68,6 +68,7 @@ public static partial class AdminEndpoints
         Group("Operations",()=>{
             Module("bookings","Live rides","/admin/dispatch/live");
             Module("bookings","Completed rides","/admin/dispatch/completed");
+            Module("bookings","Cancelled rides","/admin/dispatch/cancelled");
             Module("bookings","Ride requests","/admin/dispatch/requests");
             Module("bookings","Dispatch board");Module("merchants");Module("orders");Module("commutes");Module("support");
         });
