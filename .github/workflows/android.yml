@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: quetta-ride-android-production
+  group: quetta-ride-release
   cancel-in-progress: false
 jobs:
   publish:

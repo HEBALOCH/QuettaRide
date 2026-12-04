@@ -21,7 +21,7 @@ def check_switch_catalogue(admin):
                 if path.startswith(prefix)}
 
     initial = j.api("info")[1]["features"]
-    assert len(initial) == 21 and all(initial.values())
+    assert len(initial) == 23 and all(initial.values())
     for enabled in (False, True):
         forms = switch_forms()
         assert forms.keys() == initial.keys()
@@ -198,7 +198,7 @@ def main():
         assert public["paymentChannels"]=={"jazzCash":contact["jazzcash"],"easypaisa":contact["easypaisa"],"bank":contact["bank"]}
         check_switch_catalogue(owner)
         check_support_backlog(owner,folder)
-    print("PASS: permission summaries, revocation, 21 switches, vehicle prices, quote preservation and audit history.")
+    print("PASS: permission summaries, revocation, 23 switches, vehicle prices, quote preservation and audit history.")
 
 
 if __name__=="__main__":

@@ -68,6 +68,7 @@ public partial class Home
             EnterPage();
             Dispatcher.Dispatch(() => _ = PageScroll.ScrollToAsync(0, 0, false));
         }
+        if (view == "loading" && !Partner) ScenicLoad(title);
     }
 
     static void StyleTab(Button tab, bool selected)

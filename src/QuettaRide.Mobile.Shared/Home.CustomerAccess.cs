@@ -39,36 +39,47 @@ public partial class Home
 
     void SignNumber(bool signup)
     {
-        var title = signup ? L("Sign up", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں");
-        Start(signup ? "signup" : "login", title);
-        if (!signup) WelcomeScene();
-        Text(L("Start with your mobile number.", "پہلے اپنا موبائل نمبر درج کریں۔"), 14);
-        var number = MobileNumberField();
-        number.ReturnType = ReturnType.Done;
-        number.Completed += (_, _) => _ = Run(Next);
+        Start(signup ? "signup" : "login", signup ? L("Sign up", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں"));
+        ScenicSheet(out var sheet);
+        sheet.Add(ScenicTitle(signup ? L("Create account", "اکاؤنٹ بنائیں") : L("Welcome", "خوش آمدید")));
+        sheet.Add(new Label { Text = L("Start with your mobile number.", "پہلے اپنا موبائل نمبر درج کریں۔"), TextColor = C("#6B5A3E"), FontSize = 14, HorizontalTextAlignment = TextAlignment.Center });
+        var number = ScenicInput("03XX XXXXXXX", phone, Keyboard.Telephone, false, out var box);
+        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
+        sheet.Add(box);
         Task Next()
         {
             phone = ReadMobileNumber(number);
             SignPassword(signup);
             return Task.CompletedTask;
         }
-        Button(L("Next", "آگے"), Next);
-        Button(signup ? L("Already have an account? Sign in", "پہلے سے اکاؤنٹ ہے؟ سائن ان کریں") : L("Sign up", "اکاؤنٹ بنائیں"),
-            () => { SignNumber(!signup); return Task.CompletedTask; }, true);
+        number.Completed += (_, _) => _ = Run(Next);
+        sheet.Add(ScenicGold(L("Next", "آگے"), Next));
+        sheet.Add(ScenicLine(signup ? L("Already have an account? Sign in", "پہلے سے اکاؤنٹ ہے؟ سائن ان کریں") : L("Don't have an account? Sign up", "اکاؤنٹ نہیں؟ سائن اپ کریں"),
+            () => { SignNumber(!signup); return Task.CompletedTask; }));
         if (showConnection)
         {
-            var host = Field(L("API server", "اے پی آئی سرور"), serverDraft.Length > 0 ? serverDraft : api.Address, Keyboard.Url);
+            var host = ScenicInput(L("API server", "اے پی آئی سرور"), serverDraft.Length > 0 ? serverDraft : api.Address, Keyboard.Url, false, out var hostBox);
             host.TextChanged += (_, e) => serverDraft = e.NewTextValue ?? "";
+            sheet.Add(hostBox);
         }
-        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; SignNumber(signup); return Task.CompletedTask; });
+        else sheet.Add(ScenicLine(L("Connection settings", "کنکشن کی ترتیبات"), () => { showConnection = true; SignNumber(signup); return Task.CompletedTask; }));
     }
 
     void SignPassword(bool signup)
     {
         Start(signup ? "signup" : "login", signup ? L("Create your password", "پاس ورڈ بنائیں") : L("Welcome back", "خوش آمدید"));
-        Text(phone, 15);
-        if (signup) Text(L("Use at least 8 characters. Next you can add your name and the rest.", "کم از کم 8 حروف۔ اگلے مرحلے میں نام اور باقی تفصیل۔"), 14);
-        var password = CustomerPassword(L("Password", "پاس ورڈ"));
+        ScenicSheet(out var sheet);
+        sheet.Add(ScenicTitle(signup ? L("Create account", "اکاؤنٹ بنائیں") : L("Welcome back", "خوش آمدید")));
+        sheet.Add(new Label { Text = phone, TextColor = C("#1F2937"), FontSize = 16, HorizontalTextAlignment = TextAlignment.Center });
+        var password = ScenicInput(L("Password", "پاس ورڈ"), "", Keyboard.Default, true, out var box);
+        var eye = new Button { Text = L("Show", "دکھائیں"), TextColor = C("#E0B15A"), BackgroundColor = Colors.Transparent, FontSize = 13, Padding = new Thickness(8, 0) };
+        eye.Clicked += (_, _) => { password.IsPassword = !password.IsPassword; eye.Text = password.IsPassword ? L("Show", "دکھائیں") : L("Hide", "چھپائیں"); };
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        box.Content = row;
+        row.Add(password);
+        row.Add(eye, 1, 0);
+        sheet.Add(box);
+        if (signup) sheet.Add(new Label { Text = L("At least 8 characters. Next you add your details.", "کم از کم 8 حروف۔ پھر باقی تفصیل۔"), TextColor = C("#6B5A3E"), FontSize = 13, HorizontalTextAlignment = TextAlignment.Center });
         async Task Submit()
         {
             var value = signup ? ReadNewPassword(password) : password.Text ?? "";
@@ -78,17 +89,20 @@ public partial class Home
             await api.Save(session);
             password.Text = "";
             if (signup) { CustomerAccountDetails(); return; }
-            Start("loading", L("Opening your account", "آپ کا اکاؤنٹ کھل رہا ہے"));
+            Start("loading", L("Preparing your ride...", "آپ کی سواری تیار ہو رہی ہے..."));
             await Dashboard();
         }
         password.Completed += (_, _) => _ = Run(Submit);
-        Button(signup ? L("Create account", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں"), Submit);
+        sheet.Add(ScenicGold(signup ? L("Create account", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں"), Submit));
         if (!signup)
         {
-            Link(L("Forgot password?", "پاس ورڈ بھول گئے؟"), "", () => { CustomerRecovery(false); return Task.CompletedTask; });
-            Link(L("Sign in with an existing SMS account", "پرانے اکاؤنٹ میں ایس ایم ایس سے سائن ان کریں"), "", () => { PhoneLogin(); return Task.CompletedTask; });
+            var forgot = new Button { Text = L("Forgot password?", "پاس ورڈ بھول گئے؟"), TextColor = C("#E0B15A"), BackgroundColor = Colors.Transparent, TextTransform = TextTransform.None };
+            forgot.Clicked += (_, _) => _ = Run(() => { CustomerRecovery(false); return Task.CompletedTask; });
+            sheet.Add(forgot);
+            sheet.Add(ScenicLine(L("Sign in via SMS (OTP)", "ایس ایم ایس سے سائن ان کریں"), () => { PhoneLogin(); return Task.CompletedTask; }));
         }
-        Link(L("Use a different number", "دوسرا نمبر استعمال کریں"), "", () => { SignNumber(signup); return Task.CompletedTask; });
+        sheet.Add(ScenicLine(L("Change number", "نمبر تبدیل کریں"), () => { SignNumber(signup); return Task.CompletedTask; }));
+        if (!signup) sheet.Add(ScenicLine(L("Don't have an account? Sign up", "اکاؤنٹ نہیں ہے؟ سائن اپ کریں"), () => { SignNumber(true); return Task.CompletedTask; }));
     }
 
     void CustomerAccountDetails()

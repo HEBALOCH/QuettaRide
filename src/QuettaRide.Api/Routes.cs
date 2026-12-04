@@ -76,7 +76,7 @@ public sealed class LocalMaps : IRoutes,IAddresses
     {
         if (PlaceQuery.Coordinates(query) is { } pin) return [pin];
         var words = PlaceQuery.LandmarkText(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length==0) return [];
+        if (words.Length==0) return string.IsNullOrWhiteSpace(query) ? [..Landmarks] : [];
         return Landmarks.Where(place =>
         {
             var names = PlaceQuery.LandmarkText(place.Name + " " + Aliases.GetValueOrDefault(place.Name));
