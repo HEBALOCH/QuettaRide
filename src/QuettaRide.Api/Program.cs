@@ -105,6 +105,10 @@ app.Use(async(ctx,next)=>{
 });
 if(!app.Environment.IsDevelopment()){app.UseHsts();app.UseHttpsRedirection();}
 if (testingGateway && !demo) app.MapReverseProxy();
+else app.Map("/testing/{**rest}", () => Results.Json(new
+{
+    error = "The private test server is closed. Delete the Test app, install the live customer app from https://ride.sarpadi.com/downloads/QuettaRide-Customer.apk and sign in with your mobile number."
+}, statusCode: 404));
 app.UseStaticFiles();
 if(localVpsAdmin)app.Use(async(ctx,next)=>{
     var path=ctx.Request.Path;
@@ -114,7 +118,7 @@ if(localVpsAdmin)app.Use(async(ctx,next)=>{
 app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 app.MapGet("/",()=>Results.Redirect("/admin"));
 app.MapGet("/map",MapPage.Render);
-app.MapGet("/test", (HttpContext context) => TestPage.Render(context, root));
+app.MapGet("/test", TestPage.Render);
 // Serve only explicitly named installation packages.
 foreach (var package in new[] { "QuettaRide-Customer.apk", "QuettaRide-Rider.apk", "QuettaRide-Customer-Test.apk", "QuettaRide-Rider-Test.apk" })
 {

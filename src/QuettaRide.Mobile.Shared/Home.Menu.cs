@@ -4,21 +4,120 @@ public partial class Home
 {
     void OpenMenu(object? sender,EventArgs _)
     {
-        MenuItems.Clear();MenuItems.Add(Copy(profile.Str("name"),23,true));
-        void Item(string title,Func<Task> act){MenuItems.Add(ActionButton(title,async()=>{Drawer.IsVisible=false;await act();},true));}
-        Item(L("Home","گھر"),()=>Dashboard());Item(L("Bookings","بکنگ"),History);
-        Item(L("Wallet","والیٹ"),WalletHome);Item(L("Account","اکاؤنٹ"),Account);
-        if(!Partner)Item(L("Saved places","محفوظ مقامات"),SavedPlaces);
-        Item(L("Contact us","ہم سے رابطہ کریں"),ContactUs);
-        Item(L("Notification settings","اطلاع کی ترتیبات"),()=>{
-            var intent=new Android.Content.Intent(Android.Provider.Settings.ActionAppNotificationSettings);
-            intent.PutExtra(Android.Provider.Settings.ExtraAppPackage,Android.App.Application.Context.PackageName);
-            Platform.CurrentActivity?.StartActivity(intent);return Task.CompletedTask;
+        MenuItems.Clear();
+        if (MenuItems.Parent is ScrollView sheet)
+            sheet.BackgroundColor = Color.FromArgb(Partner ? "#12233D" : "#128A3E");
+        var name = Copy(profile?.Str("name") is { Length: > 0 } person ? person : L("Profile", "پروفائل"), 22, true);
+        name.TextColor = Colors.White;
+        MenuItems.Add(name);
+        var mobile = Copy(profile?.Str("phone") ?? "", 14);
+        mobile.TextColor = Color.FromArgb("#D1FAE5");
+        if (mobile.Text.Length > 0) MenuItems.Add(mobile);
+        void Row(string title, Func<Task> act)
+        {
+            var label = new Label
+            {
+                Text = title, TextColor = Colors.White, FontSize = 18, FontAttributes = FontAttributes.Bold,
+                Padding = new Thickness(2, 14)
+            };
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => { Drawer.IsVisible = false; _ = Run(act); };
+            label.GestureRecognizers.Add(tap);
+            SemanticProperties.SetDescription(label, title);
+            MenuItems.Add(label);
+            MenuItems.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#34D399") });
+        }
+        Row(L("Home", "گھر"), () => Dashboard());
+        Row(L("Bookings", "بکنگ"), BookingsHome);
+        Row(L("Wallet", "والیٹ"), WalletHome);
+        if (!Partner) Row(L("Saved places", "محفوظ مقامات"), SavedPlaces);
+        Row(L("Call us", "کال کریں"), CallSupport);
+        Row(L("Contact us", "ہم سے رابطہ کریں"), ContactUs);
+        Row(L("Account", "اکاؤنٹ"), Account);
+        var language = new Label
+        {
+            Text = ur ? "English" : "اردو", TextColor = Colors.White, FontSize = 18, FontAttributes = FontAttributes.Bold,
+            Padding = new Thickness(2, 14)
+        };
+        var languageTap = new TapGestureRecognizer();
+        languageTap.Tapped += (_, _) => { Drawer.IsVisible = false; SwitchLanguage(null, EventArgs.Empty); };
+        language.GestureRecognizers.Add(languageTap);
+        MenuItems.Add(language);
+        MenuItems.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#34D399") });
+        Row(L("Notifications", "اطلاعات"), () =>
+        {
+            var intent = new Android.Content.Intent(Android.Provider.Settings.ActionAppNotificationSettings);
+            intent.PutExtra(Android.Provider.Settings.ExtraAppPackage, Android.App.Application.Context.PackageName);
+            Platform.CurrentActivity?.StartActivity(intent);
+            return Task.CompletedTask;
         });
-        Item(L("Close menu","مینو بند کریں"),()=>Task.CompletedTask);
+        if (!Partner) Row(L("Become a rider", "رائیڈر بنیں"), () =>
+        {
+            Start("partner-note", L("Become a rider", "رائیڈر بنیں"));
+            Notice(L("Riders use the separate Quetta Ride Rider app. Ask the office for the rider download.",
+                "رائیڈرز الگ کوئٹہ رائیڈ رائیڈر ایپ استعمال کرتے ہیں۔ دفتر سے رائیڈر ایپ حاصل کریں۔"));
+            Button(L("Contact the office", "دفتر سے رابطہ کریں"), ContactUs);
+            Back();
+            return Task.CompletedTask;
+        });
+        Row(L("Close menu", "مینو بند کریں"), () => Task.CompletedTask);
         Drawer.IsVisible=true;
     }
     void CloseMenu(object? sender,TappedEventArgs _)=>Drawer.IsVisible=false;
+
+    string bookingsTab = "progress";
+    async Task BookingsHome()
+    {
+        if (Partner) { await History(); return; }
+        Start("bookings", L("Bookings", "بکنگ"));
+        var tabs = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 6
+        };
+        void Tab(string id, string label, int column)
+        {
+            bool on = bookingsTab == id;
+            var button = new Button
+            {
+                Text = label, FontSize = 13, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
+                CornerRadius = 12, Padding = new Thickness(4, 8),
+                BackgroundColor = on ? C("#16A34A") : C("#E5E7EB"),
+                TextColor = on ? Colors.White : C("#374151")
+            };
+            button.Clicked += (_, _) => { bookingsTab = id; _ = Run(BookingsHome); };
+            tabs.Add(button, column, 0);
+        }
+        Tab("scheduled", L("Scheduled", "شیڈول"), 0);
+        Tab("progress", L("In progress", "جاری"), 1);
+        Tab("done", L("Completed", "مکمل"), 2);
+        Body.Add(tabs);
+        if (bookingsTab == "scheduled")
+            Notice(L("Scheduled rides are not open yet. You can book a ride for now.", "شیڈول سواریاں ابھی کھلی نہیں۔ آپ ابھی سواری بک کر سکتے ہیں۔"));
+        else if (bookingsTab == "done")
+        {
+            var rows = (await api.Call("history?page=0")).AsArray();
+            if (rows.Count == 0) Notice(L("No completed rides yet.", "ابھی کوئی مکمل سواری نہیں۔"));
+            foreach (var ride in rows.OfType<JsonNode>())
+            {
+                var route = ride.Str("pickup") + (ur ? " ← " : " → ") + ride.Str("destination");
+                Link(route, string.Join(" · ", ServiceSummary(ride), State(ride.Str("state")), ride.Money("fare")), () => Details(ride.Str("id")));
+            }
+        }
+        else if (trip != null)
+            Link(State(trip.Str("state")), ServiceSummary(trip["quote"]), () => Details(trip.Str("id")));
+        else Notice(L("No ride in progress.", "کوئی جاری سواری نہیں۔"));
+        Button(L("Book a ride", "سواری بک کریں"), () => Dashboard(), true);
+    }
+
+    Task CallSupport()
+    {
+        var phone = info.Str("supportPhone");
+        if (phone.Length == 0) return ContactUs();
+        try { if (PhoneDialer.Default.IsSupported) PhoneDialer.Default.Open(phone); }
+        catch (Exception) { return ContactUs(); }
+        return Task.CompletedTask;
+    }
     readonly Queue<string> seenNotices=[];
     string alertTrip="",alertKind="";
     int alertGeneration;

@@ -130,8 +130,16 @@ public partial class Home : ContentPage
             if (!api.LoggedIn && screen is not ("login" or "signup" or "recovery" or "reset" or "smslogin" or "code")) Login();
             else if (screen == "loading")
             {
-                Start("loading", L("Your ride", "آپ کی سواری"));
+                Start("loading", L("Quetta Ride", "کوئٹہ رائیڈ"));
+                bool closedTest = ex is HttpRequestException http && http.StatusCode == System.Net.HttpStatusCode.NotFound
+                    && (RideClient.TestingBuild || api.Address.Contains("/testing", StringComparison.OrdinalIgnoreCase));
                 Button(L("Try again", "دوبارہ کوشش کریں"), () => Dashboard());
+                if (closedTest)
+                {
+                    Feedback(L("This test app is calling a closed test server. Delete it, install the live app ride.sarpadi.com/downloads/QuettaRide-Customer.apk and sign in with your mobile number.",
+                        "یہ ٹیسٹ ایپ بند ٹیسٹ سرور کو کال کر رہی ہے۔ اسے ہٹا کر لائیو ایپ انسٹال کریں: ride.sarpadi.com/downloads/QuettaRide-Customer.apk اور اپنے موبائل نمبر سے سائن ان کریں۔"), true);
+                    return;
+                }
             }
             Feedback(ex.Message, true);
         }
@@ -181,6 +189,10 @@ public partial class Home : ContentPage
                 case "commutes": await CommuteHome(commutePage); break;
                 case "commutemanifest" when manifestDeparture!=null: await CommuteManifest(manifestDeparture); break;
                 case "wallet": await WalletHome(); break;
+                case "bookings": await BookingsHome(); break;
+                case "saved": await SavedPlaces(); break;
+                case "contact": await ContactUs(); break;
+                case "payment-choice": await PaymentOptions(); break;
                 case "shopcart": await ShopCart(); break;
                 case "shopreview": ShopReview(); break;
                 case "instalmentconsent": InstalmentConsent(); break;

@@ -9,8 +9,21 @@ public partial class Home
     {
         var wallet = await api.Call("wallet");
         Start("wallet", L("Wallet", "والیٹ"));
-        Card(Stat(L("Available balance", "دستیاب رقم"), wallet.Money("available")),
-             Stat(L("Posted balance", "تصدیق شدہ رقم"), wallet.Money("balance")));
+        var balance = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(4, 8) };
+        var title = Copy(L("Balance", "بیلنس"), 14);
+        title.TextColor = Colors.White;
+        title.HorizontalTextAlignment = TextAlignment.Center;
+        var amount = Copy("Rs. " + (wallet.Num("available") / 100m).ToString("0.##"), 28, true);
+        amount.TextColor = Colors.White;
+        amount.HorizontalTextAlignment = TextAlignment.Center;
+        balance.Add(title);
+        balance.Add(amount);
+        Body.Add(new Border
+        {
+            Content = balance, BackgroundColor = C("#16A34A"), StrokeThickness = 0, Padding = 12,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }
+        });
+        Card(Stat(L("Posted balance", "تصدیق شدہ رقم"), wallet.Money("balance")));
         var instructions = wallet.Str("depositInstructions");
         if (instructions.Length > 0)
         {
@@ -26,7 +39,12 @@ public partial class Home
         }
         Section(L("Wallet activity", "والیٹ کا ریکارڈ"));
         var entries = wallet["history"]!.AsArray();
-        if (entries.Count == 0) Notice(L("No transactions yet.", "ابھی کوئی لین دین نہیں ہوا۔"));
+        if (entries.Count == 0)
+        {
+            var empty = new Image { Source = "vehicle_bike", HeightRequest = 72, Opacity = 0.45, HorizontalOptions = LayoutOptions.Center };
+            Body.Add(empty);
+            Notice(L("No wallet bookings yet.", "والیٹ پر ابھی کوئی بکنگ نہیں۔"));
+        }
         foreach (var entry in entries.OfType<JsonNode>())
         {
             string type = entry.Str("kind") switch {

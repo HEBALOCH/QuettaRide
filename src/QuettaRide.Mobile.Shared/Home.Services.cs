@@ -12,11 +12,11 @@ public partial class Home
     string VehicleName(string type) => type switch
     {
         "Parcel" => L("Parcel","پارسل"),
-        "CarBusiness" => L("Car – Business","بزنس کار"),
+        "CarBusiness" => L("AC","اے سی"),
         "Cargo" => L("Cargo","کارگو"),
-        "Car" => L("Car – Economic","کار"),
-        "Rickshaw" => L("Rickshaw","رکشہ"),
-        _ => L("Bike","موٹر سائیکل")
+        "Car" => L("Eco","اکو"),
+        "Rickshaw" => L("Auto","آٹو"),
+        _ => L("Bike","بائیک")
     };
 
     string ServiceName(string type) => type switch
@@ -43,6 +43,36 @@ public partial class Home
     }
 
     bool FeatureOn(string name) => info["features"]?[name]?.GetValue<bool>() ?? true;
+
+    List<string> CustomerVehicleTypes()
+    {
+        var rates = info["vehicleRates"]?.AsArray().OfType<JsonNode>().Select(r => r.Str("vehicleType")).ToHashSet() ?? [];
+        var types = new List<string>();
+        if (FeatureOn("Ride"))
+            types.AddRange(new[] { "Bike", "Rickshaw", "Car", "CarBusiness", "Cargo" }.Where(type => rates.Contains(type) && VehicleEnabled(type)));
+        if (FeatureOn("Parcel") && rates.Contains("Bike") && VehicleEnabled("Bike")) types.Add("Parcel");
+        return types;
+    }
+
+    bool VehicleEnabled(string type)
+    {
+        var flag = info["features"]?[type];
+        return flag == null || flag.GetValue<bool>();
+    }
+
+    List<string> VehicleChoices()
+    {
+        var bookable = CustomerVehicleTypes();
+        var shown = new List<string>();
+        if (FeatureOn("Ride"))
+        {
+            foreach (var type in new[] { "Bike", "Rickshaw", "Car", "CarBusiness" })
+                if (bookable.Contains(type) || VehicleEnabled(type)) shown.Add(type);
+            if (bookable.Contains("Cargo") && !shown.Contains("Cargo")) shown.Add("Cargo");
+        }
+        if (bookable.Contains("Parcel")) shown.Add("Parcel");
+        return shown;
+    }
 
     async Task LoadAvailability()
     {

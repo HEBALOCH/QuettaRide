@@ -12,99 +12,157 @@ public partial class Home
 
     void FrontBooking()
     {
-        var rates=info["vehicleRates"]?.AsArray().OfType<JsonNode>().Select(r=>r.Str("vehicleType")).ToHashSet()??[];
-        var types=new List<string>();
-        if(FeatureOn("Ride"))types.AddRange(new[]{"Bike","Rickshaw","Car","CarBusiness","Cargo"}.Where(rates.Contains));
-        if(FeatureOn("Parcel") && rates.Contains("Bike"))types.Add("Parcel");
-        if(types.Count>0&&!types.Contains(service=="Parcel"?"Parcel":vehicle)){
-            service=types[0]=="Parcel"?"Parcel":"Ride";vehicle=service=="Ride"?types[0]:"Bike";
-        }
-        if (ManualRideMethods() is { } manual && !manual.Contains(chosenPayment)) chosenPayment="Cash";
-        var offer=ActionButton(L("Offer","پیشکش"),RequestOffer);
-        void EnableOffer(){offer.IsEnabled=types.Count>0&&pickup!=null&&destination!=null;offer.Opacity=offer.IsEnabled?1:.55;}
-        var mapHost=new Grid{HeightRequest=244};
-        void RenderMap()
+        var types = CustomerVehicleTypes();
+        if (types.Count > 0 && !types.Contains(service == "Parcel" ? "Parcel" : vehicle))
         {
-            mapHost.Clear();
-            var map=BookingMap.Create(DevelopmentMap,api.Address,pickup,destination,devicePoint:KnownDevicePoint());
-            SemanticProperties.SetDescription(map,L("Pickup and destination map","پک اپ اور منزل کا نقشہ"));mapHost.Add(map);
+            service = types[0] == "Parcel" ? "Parcel" : "Ride";
+            vehicle = service == "Ride" ? types[0] : "Bike";
         }
-        void Address(bool from)
+        if (ManualRideMethods() is { } manual && !manual.Contains(chosenPayment)) chosenPayment = "Cash";
+        if (pickup == null && KnownDevicePoint() is { } here) pickup = here;
+
+        var mapHost = new Grid { HeightRequest = 320 };
+        mapHost.Add(BookingMap.Create(DevelopmentMap, api.Address, pickup, destination, devicePoint: KnownDevicePoint()));
+        var mapFrame = Panel(mapHost, 0, 18);
+        mapFrame.StrokeThickness = 0;
+        Body.Add(mapFrame);
+
+        var sheet = new VerticalStackLayout { Spacing = 10 };
+        sheet.Add(StopRow(true));
+        sheet.Add(StopRow(false));
+        var card = Panel(sheet, 12, 18);
+        card.StrokeThickness = 1;
+        card.SetAppTheme<Brush>(Microsoft.Maui.Controls.Border.StrokeProperty, new SolidColorBrush(C("#86EFAC")), new SolidColorBrush(C("#166534")));
+        Body.Add(card);
+
+        var chips = new HorizontalStackLayout { Spacing = 8 };
+        void PlaceChip(string title, JsonNode place)
         {
-            var selected=from?pickup:destination;
-            var title=from?L("From","کہاں سے"):L("To","کہاں تک");
-            var input=new Entry{Text=selected?.Str("name")??(from?fromDraft:toDraft),Placeholder=from?L("Search pickup","پک اپ تلاش کریں"):L("Search destination","منزل تلاش کریں"),
-                ClearButtonVisibility=ClearButtonVisibility.WhileEditing,MaxLength=100,FontSize=16,MinimumHeightRequest=48,ReturnType=ReturnType.Search};
-            SemanticProperties.SetDescription(input,title);
-            fields.Add(input);
-            var row=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Auto),new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Auto)},ColumnSpacing=8};
-            var routeLabel = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
-            var marker = new Microsoft.Maui.Controls.Shapes.Rectangle {
-                WidthRequest = 10, HeightRequest = 10, RadiusX = from ? 5 : 2, RadiusY = from ? 5 : 2,
-                HorizontalOptions = LayoutOptions.Center
-            };
-            marker.SetAppTheme<Brush>(Microsoft.Maui.Controls.Shapes.Shape.FillProperty,
-                new SolidColorBrush(C(from ? "#2865A5" : "#A75D12")), new SolidColorBrush(C(from ? "#96C6FF" : "#FFC880")));
-            routeLabel.Add(marker);
-            routeLabel.Add(Copy(title, 13, true));
-            row.Add(routeLabel);row.Add(input,1);
-            var pin=ActionButton(L("Pin","پن"),()=>Choose(from,prefill:from?fromDraft:toDraft),true);
-            pin.Padding=new Thickness(10,4);row.Add(pin,2);
-            Body.Add(Panel(row,8));
-            var matches=new VerticalStackLayout{Spacing=4};Body.Add(matches);
-            PlaceSearch? current=null;
-            void Begin()
+            var stack = new VerticalStackLayout { Spacing = 2, Padding = new Thickness(12, 8), WidthRequest = 148 };
+            var head = Copy(title, 12, true);
+            Ink(head, "#15803D", "#86EFAC");
+            var detail = Copy(place.Str("name"), 13);
+            detail.MaxLines = 2;
+            detail.LineBreakMode = LineBreakMode.TailTruncation;
+            stack.Add(head);
+            stack.Add(detail);
+            var chip = Panel(stack, 0, 14);
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => _ = Run(async () =>
             {
-                if(current!=null && placeSearch==current)return;
-                placeSearch?.Close();
-                current=new PlaceSearch((q,ct)=>api.Call("places?q="+Uri.EscapeDataString(q),cancellationToken:ct),
-                    ()=>{matches.Clear();matches.Add(Caption(L("Searching…","تلاش جاری ہے…")));},
-                    items=>{
-                        matches.Clear();
-                        if(items.Count==0 && !string.IsNullOrWhiteSpace(input.Text))matches.Add(Caption(L("No matches. Choose a map pin.","کوئی جگہ نہیں ملی۔ نقشے پر پن منتخب کریں۔")));
-                        foreach(var item in items.OfType<JsonObject>().Take(6)){
-                            var area=string.Join(", ",item.Str("area").Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Take(2));
-                            var tile=LinkRow(item.Str("name"),area,async ()=>{
-                                if(from){pickup=item.DeepClone();fromDraft="";}else{destination=item.DeepClone();toDraft="";await RememberDestination(item);}
-                                await Dashboard();
-                            },"service_location");
-                            AnimateSearchRow(tile,matches.Children.Count);matches.Add(tile);
-                        }
-                    },()=>{matches.Clear();matches.Add(ActionButton(L("Retry search","دوبارہ تلاش کریں"),()=>current!.Update(input.Text??"",true,DevelopmentMap),true));});
-                placeSearch=current;
-            }
-            input.Focused+=(_,_)=>{Begin();if(selected==null && !string.IsNullOrWhiteSpace(input.Text))_=current!.Update(input.Text,false,DevelopmentMap);};
-            input.TextChanged+=(_,e)=>{
-                if(screen!="home"||!input.IsFocused)return;
-                Begin();bool hadPin=selected!=null;selected=null;
-                if(from){pickup=null;fromDraft=e.NewTextValue??"";}else{destination=null;toDraft=e.NewTextValue??"";}
-                if(hadPin)RenderMap();
-                EnableOffer();_=current!.Update(e.NewTextValue??"",false,false);
-            };
-            input.Completed+=(_,_)=>{Begin();_=current!.Update(input.Text??"",true,DevelopmentMap);};
-            // A result remains tappable when the keyboard loses focus.
-            frontResultLists.Add(matches);
-            input.Focused+=(_,_)=>{foreach(var list in frontResultLists)if(list!=matches)list.Clear();};
+                destination = place.DeepClone();
+                await RememberDestination(place);
+                await Dashboard();
+            });
+            chip.GestureRecognizers.Add(tap);
+            SemanticProperties.SetDescription(chip, title + ", " + place.Str("name"));
+            chips.Add(chip);
         }
-        frontResultLists.Clear();Address(true);Address(false);
-        RenderMap();Body.Add(Panel(mapHost,0));
-        if(types.Count==0){Notice(L("Booking is currently unavailable.","فی الحال بکنگ دستیاب نہیں۔"));return;}
-        VehiclePicker(types);
-        var actions=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Star)},ColumnSpacing=8};
-        EnableOffer();actions.Add(offer);actions.Add(ActionButton(L("Payment","ادائیگی")+" · "+PaymentLabel(chosenPayment),PaymentOptions,true),1);Body.Add(actions);
-        if(service=="Parcel"){ParcelFields();return;}
-        var promo=Field(L("Promo code (optional)","پرومو کوڈ"),bookingPromo);promo.MaxLength=32;promo.TextChanged+=(_,e)=>bookingPromo=e.NewTextValue??"";
-        var who=new Picker{Title=L("Passenger","مسافر"),MinimumHeightRequest=48};
-        who.Items.Add(L("For myself","اپنے لیے"));who.Items.Add(L("For someone else","کسی اور کے لیے"));who.SelectedIndex=otherPassenger?1:0;
-        who.SelectedIndexChanged+=(_,_)=>{if(who.SelectedIndex<0)return;otherPassenger=who.SelectedIndex==1;_=Run(()=>Dashboard());};Body.Add(who);
-        if(otherPassenger){
-            var name=Field(L("Passenger name","مسافر کا نام"),passengerName);name.MaxLength=80;name.TextChanged+=(_,e)=>passengerName=e.NewTextValue??"";
-            var phone=Field(L("Passenger mobile number","مسافر کا موبائل نمبر"),passengerPhone,Keyboard.Telephone);phone.MaxLength=20;phone.TextChanged+=(_,e)=>passengerPhone=e.NewTextValue??"";
-            Body.Add(Caption(L("The assigned rider can call this passenger. You can follow the ride here.","مقررہ رائیڈر مسافر کو کال کر سکتا ہے۔ آپ یہاں سفر دیکھ سکتے ہیں۔")));
+        if (savedPlaces["home"] is JsonObject home) PlaceChip(L("Home", "گھر"), home);
+        if (savedPlaces["work"] is JsonObject work) PlaceChip(L("Work", "دفتر"), work);
+        if (savedPlaces["recent"] is JsonArray recent)
+            foreach (var place in recent.OfType<JsonObject>().Take(4)) PlaceChip(L("Recent", "حالیہ"), place);
+        var saved = new Button
+        {
+            Text = L("Saved", "محفوظ"), FontSize = 14, FontAttributes = FontAttributes.Bold,
+            TextTransform = TextTransform.None, CornerRadius = 14, Padding = new Thickness(14, 8), MinimumHeightRequest = 64
+        };
+        saved.SetAppThemeColor(BackgroundColorProperty, C("#F0FDF4"), C("#143028"));
+        saved.SetAppThemeColor(Microsoft.Maui.Controls.Button.TextColorProperty, C("#166534"), C("#BBF7D0"));
+        saved.Clicked += (_, _) => _ = Run(SavedPlaces);
+        chips.Add(saved);
+        Body.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = chips });
+
+        if (types.Count == 0)
+        {
+            Notice(L("Booking is currently unavailable.", "فی الحال بکنگ دستیاب نہیں۔"));
+            return;
+        }
+        var rideRow = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 8, Padding = new Thickness(8, 4)
+        };
+        rideRow.Add(new Image { Source = service == "Parcel" ? "service_parcel" : "vehicle_rickshaw", HeightRequest = 42, WidthRequest = 64 });
+        var rideLabel = Copy(service == "Parcel" ? L("Send parcel", "پارسل بھیجیں") : L("Ride", "سواری"), 22, true);
+        rideLabel.TextColor = Colors.White;
+        rideLabel.HorizontalTextAlignment = TextAlignment.Center;
+        rideLabel.VerticalOptions = LayoutOptions.Center;
+        rideRow.Add(rideLabel, 1, 0);
+        var ride = new Border
+        {
+            Content = rideRow, BackgroundColor = C("#16A34A"), StrokeThickness = 0, Padding = new Thickness(8, 6),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 }
+        };
+        var go = new TapGestureRecognizer();
+        go.Tapped += (_, _) => _ = Run(async () =>
+        {
+            if (pickup == null) { await Choose(true); return; }
+            if (destination == null) { await Choose(false); return; }
+            await RememberPickup(pickup);
+            await RequestOffer();
+        });
+        ride.GestureRecognizers.Add(go);
+        SemanticProperties.SetDescription(ride, rideLabel.Text);
+        Body.Add(ride);
+
+        View StopRow(bool from)
+        {
+            string value = (from ? pickup : destination)?.Str("name") ?? "";
+            var row = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto)
+                },
+                ColumnSpacing = 10
+            };
+            var dot = new Microsoft.Maui.Controls.Shapes.Ellipse
+            {
+                WidthRequest = 12, HeightRequest = 12, VerticalOptions = LayoutOptions.Center,
+                Fill = new SolidColorBrush(C(from ? "#16A34A" : "#7C3AED"))
+            };
+            var words = new VerticalStackLayout { Spacing = 1 };
+            words.Add(Caption(from ? L("Your pickup", "آپ کا پک اپ") : L("Dropoff", "ڈراپ آف")));
+            words.Add(Copy(value.Length > 0 ? value : (from ? L("Set pickup", "پک اپ مقرر کریں") : L("Where to?", "کہاں جانا ہے؟")), 16, true));
+            row.Add(dot);
+            row.Add(words, 1, 0);
+            if (from && pickup != null)
+            {
+                var save = new Button
+                {
+                    Text = L("Save", "محفوظ"), FontSize = 13, FontAttributes = FontAttributes.Bold,
+                    TextTransform = TextTransform.None, BackgroundColor = Colors.Transparent, TextColor = C("#15803D"), Padding = new Thickness(6, 0)
+                };
+                save.Clicked += (_, _) => _ = Run(() => SaveNamedPlace(pickup!));
+                row.Add(save, 2, 0);
+            }
+            else if (!from && pickup != null && destination != null)
+            {
+                var swap = new Button
+                {
+                    Text = "↕", FontSize = 18, BackgroundColor = Colors.Transparent, TextColor = C("#15803D"),
+                    Padding = 0, WidthRequest = 40, MinimumHeightRequest = 40
+                };
+                SemanticProperties.SetDescription(swap, L("Swap pickup and dropoff", "پک اپ اور ڈراپ آف تبدیل کریں"));
+                swap.Clicked += (_, _) => _ = Run(async () =>
+                {
+                    (pickup, destination) = (destination, pickup);
+                    await Dashboard();
+                });
+                row.Add(swap, 2, 0);
+            }
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => _ = Run(() => Choose(from));
+            words.GestureRecognizers.Add(tap);
+            SemanticProperties.SetDescription(words, from ? L("Change pickup", "پک اپ تبدیل کریں") : L("Change dropoff", "ڈراپ آف تبدیل کریں"));
+            return row;
         }
     }
     string bookingPromo="";
-    readonly List<VerticalStackLayout> frontResultLists=[];
+    string quotedPromo="";
     string[]? ManualRideMethods() =>
         service=="Ride" && info["manualRidePayments"]?.GetValue<bool>()==true
             ? info["manualRideMethods"]?.AsArray().OfType<JsonValue>().Select(m=>m.GetValue<string>()).ToArray() ?? ["Cash"]
@@ -112,6 +170,7 @@ public partial class Home
 
     Task PaymentOptions()
     {
+        bool fromQuote = screen == "quote";
         Start("payment-choice",L("Payment method","ادائیگی کا طریقہ"));
         var methods = ManualRideMethods();
         bool manual = methods!=null;
@@ -121,9 +180,9 @@ public partial class Home
             string detail=method switch{"Cash"=>L("Pay at the end of the ride","سفر کے اختتام پر نقد ادا کریں"),"Wallet"=>L("Pay from your Quetta Ride balance","کوئٹہ رائیڈ والیٹ سے ادا کریں"),
                 _=>available?L("Transfer to top up your ride wallet. Finance verifies the reference.","اپنے والیٹ کے لیے رقم بھیجیں۔ حوالہ نمبر کی تصدیق ہوگی۔"):L("Currently unavailable","فی الحال دستیاب نہیں")};
             if(manual && method!="Cash")detail=L("Transfer directly to your rider at drop-off.","منزل پر براہ راست رائیڈر کو رقم بھیجیں۔");
-            if(available)Link(PaymentLabel(method),detail,async()=>{chosenPayment=method;await Dashboard();});
+            if(available)Link(PaymentLabel(method),detail,async()=>{chosenPayment=method;if(fromQuote)ShowQuote();else await Dashboard();});
             else Card(Stat(PaymentLabel(method),detail));
         }
-        Back();return Task.CompletedTask;
+        Back(fromQuote ? () => { ShowQuote(); return Task.CompletedTask; } : null);return Task.CompletedTask;
     }
 }
