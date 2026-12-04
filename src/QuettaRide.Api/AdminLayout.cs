@@ -88,6 +88,8 @@ public static partial class AdminEndpoints
         });
         Group("Configuration",()=>{
             Module("settings");Module("zones");Module("features");
+            if(StaffAccess.Has(ctx.User,"settings"))Link("/admin/site","Public pages","pages");
+            if(StaffAccess.Has(ctx.User,"riders"))Link("/admin/rider-files","Rider files","riders");
             if(ctx.User.IsInRole(StaffAccess.Owner)){
                 Link("/admin/access","Administrators","riders");Link("/admin/operations","Staff & alerts","alerts");
             }
@@ -110,6 +112,7 @@ public static partial class AdminEndpoints
                     <a href="/admin/profile">{Icon("user")}<span>Profile</span></a>
                     <a href="/admin/profile#password">{Icon("settings")}<span>Edit password</span></a>
                     <div class="ops-themes" role="group" aria-label="Appearance"><button type="button" data-choice="white" aria-pressed="true">Light</button><button type="button" data-choice="dark" aria-pressed="false">Dark</button></div>
+                    <div class="ops-themes" role="group" aria-label="Text size"><button type="button" data-size="s">S</button><button type="button" data-size="m">M</button><button type="button" data-size="l">L</button></div>
                     <a href="/admin/login">{Icon("login")}<span>Sign in</span></a>
                     <form method="post" action="/admin/logout">{token}<button class="ops-exit" aria-label="Sign out" title="Sign out">{Icon("signout")}<span>Sign out</span></button></form>
                   </div>
@@ -159,6 +162,7 @@ public static partial class AdminEndpoints
             "download" => "<path d='M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'/>",
             "print" => "<path d='M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2'/><path d='M6 13h12v8H6z'/>",
             "chart" => "<path d='M4 19V5M4 19h16'/><path d='M8 16v-5M12 16V8M16 16v-3'/>",
+            "pages" => "<path d='M6 3h9l4 4v14H6zM14 3v5h5M8 12h8M8 16h6'/>",
             "clock" => "<circle cx='12' cy='12' r='8'/><path d='M12 7v5l3 2'/>",
             _ => ""
         };

@@ -168,7 +168,10 @@ public static partial class AdminEndpoints
                 body.Append("</ol></details>");
             }
             body.Append(Form("/admin/support",token,Hidden("id",ticket.Id)+"<label>Reply or resolution<textarea name=note rows=2 required maxlength=1200></textarea></label>"+
-                Select("status","Case status",["Open","Resolved"],ticket.Status),"Save case")+"</article>");
+                Select("status","Case status",["Open","Resolved"],ticket.Status),"Save case"));
+            if(StaffAccess.Has(ctx.User,"finance"))
+                body.Append(Form("/admin/support/credit",token,Hidden("id",ticket.Id)+"<label>Extra charge to move (PKR)<input name=amount inputmode=decimal required></label>","Credit the customer"));
+            body.Append("</article>");
         }
         if(cases.Count==0) body.Append(search.Length==0?Empty("No support cases","Customer and rider cases appear here when submitted."):Empty("No matching cases","Try the full case ID or booking ID."));
         body.Append(Pager(index,hasMore,search));

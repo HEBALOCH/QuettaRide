@@ -88,6 +88,7 @@ public static partial class AdminEndpoints
         });
         admin.MapPost("/logout",async(SignInManager<IdentityUser> s)=>{await s.SignOutAsync();return Results.Redirect("/admin/login");});
         MapDashboard(admin);
+        MapSite(admin);
         MapZoneEditor(admin);
         foreach(var scope in new[]{"live","completed","requests","cancelled"})
             admin.MapGet("/dispatch/"+scope,DispatchPage).RequireAuthorization(policy=>policy.RequireAssertion(c=>StaffAccess.Has(c.User,"bookings")));
@@ -149,6 +150,23 @@ public static partial class AdminEndpoints
         admin.MapGet("/support",SupportPage);
         MapIncidents(admin);
         admin.MapPost("/support",async(HttpContext ctx,RideDb db)=>{if(!StaffAccess.Has(ctx.User,"support"))return Results.Forbid();var f=await ctx.Request.ReadFormAsync();var t=await db.Set<Ticket>().FindAsync(Guid.Parse(f["id"].ToString()))??throw new RuleError("Case unavailable.",404);t.Status=f["status"]=="Resolved"?"Resolved":"Open";t.AssignedTo=ctx.User.Identity!.Name!;db.Add(new TicketNote{TicketId=t.Id,Actor=t.AssignedTo,Message=Rules.Required(f["note"],1200),Created=DateTime.UtcNow});Audit(db,ctx.User,"Support update",t.Id.ToString(),t.Status);return Results.Redirect("/admin/support");});
+        admin.MapPost("/support/credit",async(HttpContext ctx,RideDb db)=>{
+            if(!StaffAccess.Has(ctx.User,"finance"))return Results.Forbid();
+            var f=await ctx.Request.ReadFormAsync();
+            var ticket=await db.Set<Ticket>().FindAsync(Guid.Parse(f["id"].ToString()))??throw new RuleError("Case unavailable.",404);
+            var trip=await db.Set<Trip>().FindAsync(ticket.TripId)??throw new RuleError("This case has no trip.",404);
+            if(trip.RiderId==null)throw new RuleError("This trip has no rider yet.",409);
+            if(!decimal.TryParse(f["amount"],System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out var rupees)||rupees<=0||rupees>100000)
+                throw new RuleError("Enter an amount up to PKR 100,000.",400);
+            long paisa=(long)decimal.Round(rupees*100m);
+            string operation="case:"+ticket.Id.ToString("N");
+            if(await db.Set<WalletEntry>().AnyAsync(x=>x.Operation==operation))throw new RuleError("This case was already settled.",409);
+            db.Add(new WalletEntry{AccountId=trip.CustomerId,Kind="Credit",Amount=paisa,State="Posted",Operation=operation,Reference="Complaint credit"});
+            db.Add(new WalletEntry{AccountId=trip.RiderId.Value,Kind="Charge",Amount=-paisa,State="Posted",Operation=operation,Reference="Complaint charge"});
+            db.Add(new TicketNote{TicketId=ticket.Id,Actor=ctx.User.Identity!.Name!,Message="Moved "+Rules.Pkr(paisa)+" from the rider wallet to the customer as ride credit.",Created=DateTime.UtcNow});
+            Audit(db,ctx.User,"Settled complaint",ticket.Id.ToString(),Rules.Pkr(paisa));
+            return Results.Redirect("/admin/support");
+        });
         admin.MapGet("/finance",FinancePage);
         MapCompanies(admin);
         MapMerchants(admin);

@@ -24,13 +24,19 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var rate=ServicePricing.Effective(cfg,vehicle,published)??throw new RuleError("This vehicle is unavailable.",422);
         if((rental && (req.RentalHours is <2 or >10 || rate.HourlyRatePaisa==0)) || (!rental && req.RentalHours!=0))
             throw new RuleError("Choose an available hourly rental of 2 to 10 hours.",422);
-        if(req.ServiceType is ("Parcel" or "Shop") && req.VehicleType!="Bike")
-            throw new RuleError("Choose a bike for a delivery.",422);
+        if(req.ServiceType=="Shop" && req.VehicleType!="Bike")
+            throw new RuleError("Choose a bike for shopping.",422);
+        if(req.ServiceType=="Parcel" && req.VehicleType is not ("Bike" or "Rickshaw"))
+            throw new RuleError("Choose a bike for a small delivery, or a rickshaw for a larger one.",422);
         if(req.Pickup==null)throw new RuleError("Choose a pickup.",400);
         var destination=req.Destination??(rental?req.Pickup:throw new RuleError("Choose a destination.",400));
         req.Pickup.Validate();destination.Validate();
-        var area=(await db.Set<Area>().Where(x=>x.Enabled).ToListAsync()).FirstOrDefault(x=>Inside(x,req.Pickup.Lat,req.Pickup.Lng)&&Inside(x,destination.Lat,destination.Lng))??throw new RuleError("Both locations must be inside the service area.",422);
-        MapZones.CheckStops(await MapZones.Active(db),vehicle,req.Pickup.Lat,req.Pickup.Lng,destination.Lat,destination.Lng);
+        var areas=await db.Set<Area>().Where(x=>x.Enabled).ToListAsync();
+        var strict=SiteDesk.AreasEnforced();
+        var area=areas.FirstOrDefault(x=>Inside(x,req.Pickup.Lat,req.Pickup.Lng)&&Inside(x,destination.Lat,destination.Lng))
+            ?? (strict ? null : areas.OrderBy(x=>Rules.Km(x.Lat,x.Lng,req.Pickup.Lat,req.Pickup.Lng)).FirstOrDefault())
+            ?? throw new RuleError(strict ? "This route is outside the marked service area." : "Service area is not configured yet.",422);
+        if(strict) MapZones.CheckStops(await MapZones.Active(db),vehicle,req.Pickup.Lat,req.Pickup.Lng,destination.Lat,destination.Lng);
         var roundTrip=rental && req.Pickup.Lat==destination.Lat && req.Pickup.Lng==destination.Lng;
         var estimate=roundTrip?new RouteEstimate(0,0,"Hourly reservation"):await routes.Estimate(req.Pickup,destination,req.VehicleType);
         if(!roundTrip&&(estimate.Metres<100||estimate.Seconds<=0))throw new RuleError("Choose a different destination.",422);
@@ -81,9 +87,13 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         if(q.Expires<=Now)throw new RuleError("Quote expired. Request a new estimate.");
         if(req.CompanyId is Guid company && !await CompanyBilling.Choices(db,customer).AnyAsync(c=>c.Id==company))
             throw new RuleError("Company billing is unavailable for this account.",403);
-        MapZones.CheckStops(await MapZones.Active(db),q.VehicleType,q.PickLat,q.PickLng,q.DropLat,q.DropLng);
         var a=await db.Set<Area>().FindAsync(q.AreaId);
-        if(a==null||!Inside(a,q.PickLat,q.PickLng)||!Inside(a,q.DropLat,q.DropLng)) throw new RuleError("Route outside the current service area.");
+        if(SiteDesk.AreasEnforced())
+        {
+            MapZones.CheckStops(await MapZones.Active(db),q.VehicleType,q.PickLat,q.PickLng,q.DropLat,q.DropLng);
+            if(a==null||!Inside(a,q.PickLat,q.PickLng)||!Inside(a,q.DropLat,q.DropLng)) throw new RuleError("Route outside the current service area.");
+        }
+        else if(a==null) throw new RuleError("Service area is not configured yet.",422);
         if(await db.Set<Trip>().AnyAsync(x=>x.CustomerId==customer && (x.State=="Searching"||x.State=="Assigned"||x.State=="Arrived"||x.State=="InProgress")))throw new RuleError("You already have an active ride.");
         if((req.Note?.Length??0)>200)throw new RuleError("Keep the pickup note under 200 characters.",400);
         if(req.OfferedFarePaisa is long offer)

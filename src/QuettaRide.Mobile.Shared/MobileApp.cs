@@ -4,6 +4,13 @@ public class MobileApp:Application
     public static MauiApp Build()
     {
         RideAudio.Configure();
+#if ANDROID
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("GlassEntry", (handler, _) =>
+        {
+            handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
+            handler.PlatformView.Background = null;
+        });
+#endif
         return MauiApp.CreateBuilder().UseMauiApp<MobileApp>().Build();
     }
 

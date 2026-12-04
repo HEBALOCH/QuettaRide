@@ -35,20 +35,42 @@ public partial class Home
         throw new Exception(L("Use at least 8 characters for your password.", "پاس ورڈ کم از کم 8 حروف کا رکھیں۔"));
     }
 
-    void CustomerLogin(bool signup)
+    void CustomerLogin(bool signup) => SignNumber(signup);
+
+    void SignNumber(bool signup)
     {
         var title = signup ? L("Sign up", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں");
         Start(signup ? "signup" : "login", title);
         if (!signup) WelcomeScene();
+        Text(L("Start with your mobile number.", "پہلے اپنا موبائل نمبر درج کریں۔"), 14);
         var number = MobileNumberField();
-        var password = CustomerPassword(L("Password", "پاس ورڈ"));
-        if (signup) Text(L("Use at least 8 characters.", "کم از کم 8 حروف استعمال کریں۔"), 14);
-        number.ReturnType = ReturnType.Next;
-        number.Completed += (_, _) => password.Focus();
-
-        async Task Submit()
+        number.ReturnType = ReturnType.Done;
+        number.Completed += (_, _) => _ = Run(Next);
+        Task Next()
         {
             phone = ReadMobileNumber(number);
+            SignPassword(signup);
+            return Task.CompletedTask;
+        }
+        Button(L("Next", "آگے"), Next);
+        Button(signup ? L("Already have an account? Sign in", "پہلے سے اکاؤنٹ ہے؟ سائن ان کریں") : L("Sign up", "اکاؤنٹ بنائیں"),
+            () => { SignNumber(!signup); return Task.CompletedTask; }, true);
+        if (showConnection)
+        {
+            var host = Field(L("API server", "اے پی آئی سرور"), serverDraft.Length > 0 ? serverDraft : api.Address, Keyboard.Url);
+            host.TextChanged += (_, e) => serverDraft = e.NewTextValue ?? "";
+        }
+        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; SignNumber(signup); return Task.CompletedTask; });
+    }
+
+    void SignPassword(bool signup)
+    {
+        Start(signup ? "signup" : "login", signup ? L("Create your password", "پاس ورڈ بنائیں") : L("Welcome back", "خوش آمدید"));
+        Text(phone, 15);
+        if (signup) Text(L("Use at least 8 characters. Next you can add your name and the rest.", "کم از کم 8 حروف۔ اگلے مرحلے میں نام اور باقی تفصیل۔"), 14);
+        var password = CustomerPassword(L("Password", "پاس ورڈ"));
+        async Task Submit()
+        {
             var value = signup ? ReadNewPassword(password) : password.Text ?? "";
             if (value.Length == 0) { password.Focus(); throw new Exception(L("Enter your password.", "اپنا پاس ورڈ درج کریں۔")); }
             if (showConnection && serverDraft.Length > 0) api.SetAddress(serverDraft);
@@ -60,20 +82,13 @@ public partial class Home
             await Dashboard();
         }
         password.Completed += (_, _) => _ = Run(Submit);
-        Button(title, Submit);
-        Button(signup ? L("Already have an account? Sign in", "پہلے سے اکاؤنٹ ہے؟ سائن ان کریں") : L("Sign up", "اکاؤنٹ بنائیں"),
-            () => { CustomerLogin(!signup); return Task.CompletedTask; }, true);
+        Button(signup ? L("Create account", "اکاؤنٹ بنائیں") : L("Sign in", "سائن ان کریں"), Submit);
         if (!signup)
         {
             Link(L("Forgot password?", "پاس ورڈ بھول گئے؟"), "", () => { CustomerRecovery(false); return Task.CompletedTask; });
             Link(L("Sign in with an existing SMS account", "پرانے اکاؤنٹ میں ایس ایم ایس سے سائن ان کریں"), "", () => { PhoneLogin(); return Task.CompletedTask; });
         }
-        if (showConnection)
-        {
-            var host = Field(L("API server", "اے پی آئی سرور"), serverDraft.Length > 0 ? serverDraft : api.Address, Keyboard.Url);
-            host.TextChanged += (_, e) => serverDraft = e.NewTextValue ?? "";
-        }
-        else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; CustomerLogin(signup); return Task.CompletedTask; });
+        Link(L("Use a different number", "دوسرا نمبر استعمال کریں"), "", () => { SignNumber(signup); return Task.CompletedTask; });
     }
 
     void CustomerAccountDetails()

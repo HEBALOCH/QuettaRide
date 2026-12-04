@@ -40,6 +40,7 @@ public static class MapZones
             (action=="pickup"?z.Pickup:action=="drop-off"?z.Dropoff:z.Online)).ToList();
         var closed=applicable.FirstOrDefault(z=>!z.Territory && Distance(z,lat,lng)==0);
         if(closed!=null)return $"{closed.Name} is restricted. Choose a different {action} location.";
+        if(!SiteDesk.AreasEnforced()) return null;
         foreach(var scope in applicable.Where(z=>z.Territory).GroupBy(z=>(z.RiderId,z.Vehicle)))
             if(!scope.Any(z=>Distance(z,lat,lng)==0))return $"Outside the permitted {action} area.";
         return null;

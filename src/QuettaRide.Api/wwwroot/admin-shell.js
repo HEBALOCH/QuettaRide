@@ -24,7 +24,14 @@
     accountPanel.hidden = !open;
     accountToggle.setAttribute('aria-expanded', String(open));
   }
+  function typeSize(value) {
+    const choice = value === 's' || value === 'l' ? value : 'm';
+    root.dataset.type = choice;
+    for (const button of document.querySelectorAll('[data-size]'))
+      button.setAttribute('aria-pressed', String(button.dataset.size === choice));
+  }
   theme(read('theme'));
+  typeSize(read('type') || 'm');
   layout();
   toggle.addEventListener('click', () => {
     showRail(rail.hidden);
@@ -33,6 +40,8 @@
   narrow.addEventListener('change', layout);
   for (const button of document.querySelectorAll('[data-choice]'))
     button.addEventListener('click', () => { theme(button.dataset.choice); save('theme', button.dataset.choice); });
+  for (const button of document.querySelectorAll('[data-size]'))
+    button.addEventListener('click', () => { typeSize(button.dataset.size); save('type', button.dataset.size); });
   accountToggle?.addEventListener('click', event => {
     event.stopPropagation();
     setAccount(accountPanel.hidden);

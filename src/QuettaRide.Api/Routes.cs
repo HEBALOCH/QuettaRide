@@ -41,70 +41,112 @@ internal static class PlaceQuery
 }
 public sealed class LocalMaps : IRoutes,IAddresses
 {
-    public static readonly Place[] Landmarks=[new("Quetta Railway Station",30.1943,67.0000),new("Liaquat Bazaar",30.1949,67.0125),new("University of Balochistan",30.1662,66.9901),new("Civil Hospital Quetta",30.1985,67.0098),new("Meezan Chowk",30.1927,67.0135)];
+    public static readonly Place[] Landmarks=[
+        new("Quetta Railway Station",30.1943,67.0000),new("Liaquat Bazaar",30.1949,67.0125),new("University of Balochistan",30.1662,66.9901),
+        new("Civil Hospital Quetta",30.1985,67.0098),new("Meezan Chowk",30.1927,67.0135),new("Jinnah Road",30.1992,67.0156),
+        new("Bolan Medical Complex",30.2104,67.0048),new("Quetta Airport",30.2511,66.9378),new("Sariab Road",30.1765,66.9988),
+        new("Satellite Town",30.2218,67.0012),new("Brewery Road",30.2286,66.9754),new("Cantt Quetta",30.2035,67.0214),
+        new("Double Road Quetta",30.2142,67.0188),new("Spinny Road",30.1868,67.0064),new("Kandahari Bazaar",30.1912,67.0102),
+        new("Joint Road",30.1874,67.0210),new("Zarghoon Road",30.2058,67.0286),new("Askari Park",30.2166,67.0312),
+        new("Balochistan University of IT",30.2724,66.9512),new("Quetta Press Club",30.1976,67.0172),new("Shahbaz Town",30.2334,67.0128),
+        new("Killi Ismail",30.1688,67.0246),new("Nawa Killi",30.2412,67.0084),new("Hazara Town",30.1526,66.9724),
+        new("Samungli Road",30.2302,66.9622),new("Airport Road",30.2388,66.9486),new("Jinnah Town",30.2184,67.0366),
+        new("City Housing Quetta",30.2468,66.9842),new("Model Town Quetta",30.2096,67.0088),new("Prince Road",30.2008,67.0066),
+        new("Mission Road",30.1964,67.0042),new("Fatima Jinnah Road",30.1886,66.9964),new("Quetta Club",30.2048,67.0248)
+    ];
     static readonly Dictionary<string,string> Aliases = new()
     {
         ["Quetta Railway Station"] = "rail station کوئٹہ ریلوے اسٹیشن سٹیشن",
         ["Liaquat Bazaar"] = "liaqat bazar لیاقت بازار",
         ["University of Balochistan"] = "UOB University of Baluchistan جامعہ بلوچستان یونیورسٹی آف بلوچستان",
-        ["Civil Hospital Quetta"] = "سول ہسپتال کوئٹہ",
-        ["Meezan Chowk"] = "mizan chawk میزان چوک"
+        ["Civil Hospital Quetta"] = "سول ہسپتال کوئٹہ hospital",
+        ["Meezan Chowk"] = "mizan chawk میزان چوک",
+        ["Jinnah Road"] = "jinah jinnah جناح روڈ",
+        ["Bolan Medical Complex"] = "BMC hospital بولان میڈیکل",
+        ["Quetta Airport"] = "airport ائیرپورٹ ہوائی اڈہ",
+        ["Sariab Road"] = "saryab سڑیاب",
+        ["Satellite Town"] = "satellite سیٹلائٹ ٹاؤن",
+        ["Brewery Road"] = "brewery بروری",
+        ["Cantt Quetta"] = "cantonment کینٹ",
+        ["Jinnah Town"] = "jinah town جناح ٹاؤن",
+        ["City Housing Quetta"] = "city housing exchange road",
+        ["Hazara Town"] = "hazara ہزارہ"
     };
-    public Task<List<Place>> Search(string query, CancellationToken cancellationToken = default)
+    public static List<Place> Match(string query)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (PlaceQuery.Coordinates(query) is { } pin) return Task.FromResult(new List<Place>{pin});
+        if (PlaceQuery.Coordinates(query) is { } pin) return [pin];
         var words = PlaceQuery.LandmarkText(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length==0 && !string.IsNullOrWhiteSpace(query)) return Task.FromResult(new List<Place>());
-        var matches = Landmarks.Where(place =>
+        if (words.Length==0) return [];
+        return Landmarks.Where(place =>
         {
             var names = PlaceQuery.LandmarkText(place.Name + " " + Aliases.GetValueOrDefault(place.Name));
             return words.All(word => names.Contains(word, StringComparison.OrdinalIgnoreCase));
-        });
-        return Task.FromResult(matches.ToList());
+        }).ToList();
     }
-    public Task<RouteEstimate> Estimate(Place pickup,Place destination,string vehicleType)
+    public static RouteEstimate Straight(Place pickup,Place destination)
     {
-        var m=(int)Math.Ceiling(Rules.Km(pickup.Lat,pickup.Lng,destination.Lat,destination.Lng)*1300);
-        return Task.FromResult(new RouteEstimate(m,(int)Math.Ceiling(m/6.1),"Development simulation"));
+        var m=Math.Max(100,(int)Math.Ceiling(Rules.Km(pickup.Lat,pickup.Lng,destination.Lat,destination.Lng)*1300));
+        return new RouteEstimate(m,(int)Math.Ceiling(m/6.1),"Straight-line estimate");
     }
+    public Task<List<Place>> Search(string query, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Match(query));
+    }
+    public Task<RouteEstimate> Estimate(Place pickup,Place destination,string vehicleType) =>
+        Task.FromResult(Straight(pickup,destination));
 }
 public sealed class GoogleMaps(IHttpClientFactory http,IConfiguration config): IRoutes,IAddresses
 {
-    async Task<JsonElement> Query(string url,object payload,string mask,CancellationToken cancellationToken=default)
+    async Task<JsonElement?> Query(string url,object payload,string mask,CancellationToken cancellationToken=default)
     {
         var key=config["Maps:ServerKey"];
-        if(string.IsNullOrWhiteSpace(key)) throw new RuleError("Maps are unavailable.",503);
+        if(string.IsNullOrWhiteSpace(key)) return null;
         using var req=new HttpRequestMessage(HttpMethod.Post,url){Content=JsonContent.Create(payload)};
         req.Headers.Add("X-Goog-Api-Key",key);req.Headers.Add("X-Goog-FieldMask",mask);
         using var response=await http.CreateClient("providers").SendAsync(req,cancellationToken);
-        if(!response.IsSuccessStatusCode) throw new RuleError("Maps are unavailable. Please try again.",503);
+        if(!response.IsSuccessStatusCode) return null;
         return await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
     }
     public async Task<RouteEstimate> Estimate(Place pickup,Place destination,string vehicleType)
     {
-        var mode=vehicleType switch{
-            "Bike"=>"TWO_WHEELER",
-            "Car" or "CarBusiness" or "Cargo" or "Rickshaw"=>"DRIVE",
-            _=>throw new RuleError("Unsupported routing vehicle.",400)
-        };
-        object Waypoint(Place p)=>new{location=new{latLng=new{latitude=p.Lat,longitude=p.Lng}}};
-        var data=await Query("https://routes.googleapis.com/directions/v2:computeRoutes",new{origin=Waypoint(pickup),destination=Waypoint(destination),travelMode=mode,polylineQuality="OVERVIEW"},"routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline");
-        if(!data.TryGetProperty("routes",out var routes)||routes.GetArrayLength()==0)
-            throw new RuleError(mode=="TWO_WHEELER"?"No motorcycle route found.":"No driving route found.",422);
-        var route=routes[0];
-        var provider=mode=="TWO_WHEELER"?"Google two-wheeler":"Driving route · Google Maps";
-        var path=route.TryGetProperty("polyline",out var line) && line.TryGetProperty("encodedPolyline",out var encoded) ? encoded.GetString() : null;
-        return new(route.GetProperty("distanceMeters").GetInt32(),(int)Math.Ceiling(double.Parse(route.GetProperty("duration").GetString()!.TrimEnd('s'),CultureInfo.InvariantCulture)),provider,path);
+        try
+        {
+            var mode=vehicleType switch{
+                "Bike"=>"TWO_WHEELER",
+                "Car" or "CarBusiness" or "Cargo" or "Rickshaw"=>"DRIVE",
+                _=>"DRIVE"
+            };
+            object Waypoint(Place p)=>new{location=new{latLng=new{latitude=p.Lat,longitude=p.Lng}}};
+            var data=await Query("https://routes.googleapis.com/directions/v2:computeRoutes",new{origin=Waypoint(pickup),destination=Waypoint(destination),travelMode=mode,polylineQuality="OVERVIEW"},"routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline");
+            if(data is { } found && found.TryGetProperty("routes",out var routes)&&routes.GetArrayLength()>0)
+            {
+                var route=routes[0];
+                var provider=mode=="TWO_WHEELER"?"Google two-wheeler":"Driving route · Google Maps";
+                var path=route.TryGetProperty("polyline",out var line) && line.TryGetProperty("encodedPolyline",out var encoded) ? encoded.GetString() : null;
+                return new(route.GetProperty("distanceMeters").GetInt32(),(int)Math.Ceiling(double.Parse(route.GetProperty("duration").GetString()!.TrimEnd('s'),CultureInfo.InvariantCulture)),provider,path);
+            }
+        }
+        catch (Exception) { }
+        return LocalMaps.Straight(pickup,destination);
     }
     public async Task<List<Place>> Search(string query, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (PlaceQuery.Coordinates(query) is { } pin) return [pin];
-        if (string.IsNullOrWhiteSpace(query)) return [];
-        var bias = new { circle = new { center = new { latitude = 30.1943, longitude = 67.0 }, radius = 25000 } };
-        var data=await Query("https://places.googleapis.com/v1/places:searchText",new{textQuery=query,locationBias=bias,regionCode="PK",maxResultCount=8},"places.displayName,places.location,places.formattedAddress",cancellationToken);
-        if(!data.TryGetProperty("places",out var places))return [];
-        return places.EnumerateArray().Select(x=>new Place(x.GetProperty("displayName").GetProperty("text").GetString()!,x.GetProperty("location").GetProperty("latitude").GetDouble(),x.GetProperty("location").GetProperty("longitude").GetDouble(),x.TryGetProperty("formattedAddress",out var address)?address.GetString():null)).ToList();
+        var local=LocalMaps.Match(query);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(query)) return local;
+            var bias = new { circle = new { center = new { latitude = 30.1943, longitude = 67.0 }, radius = 25000 } };
+            var data=await Query("https://places.googleapis.com/v1/places:searchText",new{textQuery=query+" Quetta",locationBias=bias,regionCode="PK",maxResultCount=8},"places.displayName,places.location,places.formattedAddress",cancellationToken);
+            if(data is { } found && found.TryGetProperty("places",out var places))
+                foreach(var x in places.EnumerateArray())
+                {
+                    var place=new Place(x.GetProperty("displayName").GetProperty("text").GetString()!,x.GetProperty("location").GetProperty("latitude").GetDouble(),x.GetProperty("location").GetProperty("longitude").GetDouble(),x.TryGetProperty("formattedAddress",out var address)?address.GetString():null);
+                    if(!local.Any(item=>item.Name==place.Name)) local.Add(place);
+                }
+        }
+        catch (Exception) { }
+        return local.Take(8).ToList();
     }
 }
