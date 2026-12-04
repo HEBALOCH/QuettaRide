@@ -185,6 +185,11 @@ public partial class Home
         var quote = ride["quote"]!;
         var id = ride.Str("id");
         var state = ride.Str("state");
+        if (!Partner && state == "Searching" && !ChoosingRider(ride))
+        {
+            GlassSearch(ride);
+            return;
+        }
         if (state is "InProgress" or "Completed" && ride["quote"] is JsonNode fareQuote && fareQuote.Str("serviceType") == "Ride")
             TripPaymentSummary(ride, fareQuote);
         if(state is "Cancelled" or "NoRiderFound"){
@@ -436,17 +441,19 @@ public partial class Home
     async Task Details(string id)
     {
         var ride = await api.Call("trips/" + id);
-        ShowDetails(id, ride);
+        bool fromBookings = screen == "bookings";
+        ShowDetails(id, ride, fromBookings);
     }
 
-    void ShowDetails(string id, JsonNode ride)
+    void ShowDetails(string id, JsonNode ride, bool fromBookings = false)
     {
         detailFromHistory = screen == "history" || (screen == "detail" && detailFromHistory && detailId == id);
         detailId = id;
         pendingReceiptId = PaymentPending(ride) ? id : null;
         Start("detail", State(ride.Str("state")));
         TripCard(ride);
-        if (detailFromHistory) Back(History);
+        if (fromBookings) Back(BookingsHome);
+        else if (detailFromHistory) Back(History);
         else Back();
     }
 

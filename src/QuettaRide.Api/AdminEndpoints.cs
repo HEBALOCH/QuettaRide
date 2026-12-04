@@ -89,7 +89,7 @@ public static partial class AdminEndpoints
         admin.MapPost("/logout",async(SignInManager<IdentityUser> s)=>{await s.SignOutAsync();return Results.Redirect("/admin/login");});
         MapDashboard(admin);
         MapZoneEditor(admin);
-        foreach(var scope in new[]{"live","completed","requests"})
+        foreach(var scope in new[]{"live","completed","requests","cancelled"})
             admin.MapGet("/dispatch/"+scope,DispatchPage).RequireAuthorization(policy=>policy.RequireAssertion(c=>StaffAccess.Has(c.User,"bookings")));
         admin.MapGet("/dispatch",DispatchPage).RequireAuthorization(policy => policy.RequireAssertion(c => StaffAccess.Has(c.User,"bookings")));
         admin.MapGet("/trip/{id:guid}",TripPage).RequireAuthorization(policy => policy.RequireAssertion(c => StaffAccess.Has(c.User,"bookings")));

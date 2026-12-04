@@ -48,11 +48,13 @@ public partial class Home
         backTarget = null;
         fields.Clear();
         Body.Clear();
+        Glass(false);
         var heading = Copy(title, 29, true);
         heading.LineHeight = 1.12;
         heading.Margin = new Thickness(0, 0, 0, 3);
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
-        if(!(view=="home" && !Partner && trip==null))Body.Add(heading);
+        bool bare = !Partner && view is "home" or "search" or "quote" or "bookings" or "stops";
+        if (!bare) Body.Add(heading);
         MenuButton.IsVisible=api.LoggedIn && view is not ("accountdetails" or "loading");
         Drawer.IsVisible=false;
         Feedback("");
@@ -137,7 +139,7 @@ public partial class Home
         Body.Add(panel);
     }
 
-    Entry Field(string title, string value = "", Keyboard? keyboard = null)
+    Entry Field(string title, string value = "", Keyboard? keyboard = null, Layout? host = null)
     {
         var label = Copy(title, 14, true);
         var entry = new Entry
@@ -164,7 +166,7 @@ public partial class Home
             fieldBorder.SetAppTheme<Brush>(Border.StrokeProperty, new SolidColorBrush(C("#d2ddeb")), new SolidColorBrush(C("#3c4656")));
         };
         group.Add(fieldBorder);
-        Body.Add(group);
+        (host ?? Body).Add(group);
         fields.Add(entry);
         return entry;
     }

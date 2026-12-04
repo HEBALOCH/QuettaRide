@@ -24,10 +24,12 @@ public partial class Home
         if(RideClient.TestingBuild || DateTimeOffset.UtcNow-checkedDeviceFix<TimeSpan.FromMinutes(2))return;
         checkedDeviceFix=DateTimeOffset.UtcNow;
         try{
-            if(await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>()==PermissionStatus.Granted)
+            var allowed=await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>()==PermissionStatus.Granted;
+            gpsNeeded=!allowed;
+            if(allowed)
                 recentDeviceFix=await Geolocation.Default.GetLastKnownLocationAsync().WaitAsync(TimeSpan.FromSeconds(1));
             else recentDeviceFix=null;
-        }catch(Exception){recentDeviceFix=null;}
+        }catch(Exception){gpsNeeded=true;recentDeviceFix=null;}
     }
 
     async Task LoadSavedPlaces()

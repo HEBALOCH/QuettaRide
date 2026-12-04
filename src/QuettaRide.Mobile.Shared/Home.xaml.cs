@@ -11,7 +11,8 @@ public partial class Home : ContentPage
     string screen = "loading", fingerprint = "", phone = "", challenge = "", bookingKey = "", note = "";
     string detailId = "", developmentCode = "", verificationCode = "", serverDraft = "", searchTerm = "";
     string displayedTripId = "", displayedTripState = "";
-    bool detailFromHistory, choosingOrigin, showConnection;
+    bool detailFromHistory, choosingOrigin, showConnection, gpsNeeded, autoAccept = true, seenStopHint;
+    readonly List<JsonNode> rideStops = new();
     JsonNode? pickup, destination, estimate, trip, profile, chosenPin;
     JsonNode offers = new JsonArray(), info = new JsonObject();
     string? photoKey, enteredPin, pinTrip;
@@ -190,6 +191,7 @@ public partial class Home : ContentPage
                 case "commutemanifest" when manifestDeparture!=null: await CommuteManifest(manifestDeparture); break;
                 case "wallet": await WalletHome(); break;
                 case "bookings": await BookingsHome(); break;
+                case "stops": EditStops(); break;
                 case "saved": await SavedPlaces(); break;
                 case "contact": await ContactUs(); break;
                 case "payment-choice": await PaymentOptions(); break;
@@ -217,7 +219,7 @@ public partial class Home : ContentPage
 
     void Login()
     {
-        ClearPassenger();pickup=destination=null;note=chatId=chatOperation=chatPendingText="";
+        ClearPassenger();pickup=destination=null;rideStops.Clear();note=chatId=chatOperation=chatPendingText="";
         seenNotices.Clear();++alertGeneration;RideAlert.IsVisible=Drawer.IsVisible=false;
         ResetBatchDraft();
         live.Stop();
