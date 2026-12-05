@@ -53,7 +53,11 @@ def check_corporate(api, admin, customer, riders, route, location, poll):
     assert after["companyNet"] - before["companyNet"] == net
     assert after["net"] - before["net"] == net
     assert after["held"] == before["held"] and after["due"] == before["due"]
-    month = dt.datetime.fromisoformat(receipt["completed"].rstrip("Z")).replace(tzinfo=dt.timezone.utc)
+    raw = receipt["completed"].rstrip("Z")
+    if "." in raw:
+        head, frac = raw.split(".", 1)
+        raw = head + "." + "".join(ch for ch in frac if ch.isdigit())[:6]
+    month = dt.datetime.fromisoformat(raw).replace(tzinfo=dt.timezone.utc)
     month = month.astimezone(dt.timezone(dt.timedelta(hours=5))).strftime("%Y-%m")
     rows = list(csv.DictReader(io.StringIO(admin.page(url + "/invoice.csv?month=" + month))))
     assert len(rows) == 2 and rows[0]["TripId"] == trip and rows[1]["CompletedPKT"] == "Total"

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 namespace QuettaRide.Mobile;
 public partial class Home
 {
-    void OpenMenu(object? sender,EventArgs _)
+    void OpenMenu(object? sender, EventArgs e)
     {
         if (!Partner) { _ = Run(CustomerProfile); return; }
         MenuItems.Clear();
