@@ -53,10 +53,10 @@ jobs:
           echo "Checking the private test server"
           python3 tests/testing_release.py http://127.0.0.1:5291
       - name: Package verified image
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save "quetta-ride-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/quetta-ride-api.tar.gz"
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: verified-api
           path: ${{ runner.temp }}/quetta-ride-api.tar.gz
@@ -64,7 +64,7 @@ jobs:
 
   deploy:
     needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -102,43 +102,7 @@ jobs:
           "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
           remote_bytes=$("${remote[@]}" "wc -c < '$dir/api.tar.gz'")
           [[ "$local_bytes" == "$remote_bytes" ]] || { echo "Image copy is short ($remote_bytes of $local_bytes)."; exit 1; }
-          "${remote[@]}" "bash -s -- '$dir'" << 'EOF'
-set -euo pipefail
-cd "$1"
-echo "Disk before image load"
-df -h /
-docker system df || true
-gzip -t api.tar.gz
-echo "Archive $(wc -c < api.tar.gz) bytes"
-docker image prune -f >/dev/null 2>&1 || true
-docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
-docker builder prune -af >/dev/null 2>&1 || true
-need=$(gzip -l api.tar.gz | awk 'NR==2 {print $2}')
-avail=$(df -B1 / | awk 'NR==2 {print $4}')
-echo "Uncompressed $need bytes, free $avail"
-if [[ "$avail" -lt $((need + 800000000)) ]]; then
-  echo "Disk is tight. Removing unused images, keeping the ones containers are using."
-  docker image prune -af >/dev/null 2>&1 || true
-  docker builder prune -af >/dev/null 2>&1 || true
-  avail=$(df -B1 / | awk 'NR==2 {print $4}')
-  echo "Free after prune $avail"
-fi
-ok=0
-for attempt in 1 2 3; do
-  echo "Loading image from file, attempt $attempt"
-  rm -f api.tar
-  if gzip -dc api.tar.gz > api.tar && docker load --input api.tar; then
-    ok=1
-    break
-  fi
-  echo "Image load failed"
-  rm -f api.tar
-  docker image prune -f >/dev/null 2>&1 || true
-  sleep 15
-done
-rm -f api.tar api.tar.gz
-[[ $ok -eq 1 ]]
-EOF
+          "${remote[@]}" "bash '$dir/load-image.sh'"
           "${remote[@]}" "bash '$dir/release.sh'"
           if ! curl -fsS --max-time 10 https://ride.sarpadi.com/health/ready >/dev/null; then
             "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
@@ -150,7 +114,7 @@ EOF
 
   android:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[admin-only]')
+    if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[admin-only]')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 65
