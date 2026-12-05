@@ -23,7 +23,12 @@ public static class ServicePricing
     {
         if (published != null)
             return new(vehicle, published.FareMultiplierBps, published.HourlyRatePaisa, false);
-        if(vehicle is "CarBusiness" or "Cargo" && !config.GetSection("ServicePricing:"+vehicle).Exists())return null;
+        // Cargo is a normal choice. Until the office publishes its own tariff it uses
+        // 2.2× the bike metre and Rs 900 an hour, which they can change under Fares.
+        if (vehicle == "Cargo" && !config.GetSection("ServicePricing:Cargo").Exists())
+            return new(vehicle, 22_000, 90_000, false);
+        if (vehicle == "CarBusiness" && !config.GetSection("ServicePricing:CarBusiness").Exists())
+            return null;
         var settings = config.GetSection("ServicePricing:" + Vehicle(vehicle));
         var example = !settings.Exists() && config.GetValue<bool>("Development:Simulation");
         if (example)

@@ -91,7 +91,7 @@ public partial class Home
 
     static string VehicleArt(string type) => type switch
     {
-        "Bike" => "vehicle_bike", "Rickshaw" => "vehicle_rickshaw", "Car" or "CarBusiness" => "vehicle_car", "Cargo" => "service_parcel", _ => ""
+        "Bike" => "vehicle_bike", "Rickshaw" => "vehicle_rickshaw", "Car" or "CarBusiness" => "vehicle_car", "Cargo" => "vehicle_cargo", _ => ""
     };
 
     static Image VehiclePicture(string type, double height) => new()
