@@ -248,8 +248,9 @@ public partial class Home : ContentPage
             verificationCode = "";
             VerifyNumber();
         }
-        number.Completed += (_, _) => _ = Run(SendCode);
-        Button(L("Send code", "کوڈ بھیجیں"), SendCode);
+        number.Completed += (_, _) => { if (PakistanReady(number.Text)) _ = Run(SendCode); };
+        var send = Button(L("Send code", "کوڈ بھیجیں"), SendCode);
+        HoldUntilPakistanNumber(number, send);
         if (showConnection || string.IsNullOrWhiteSpace(serverDraft))
         {
             host = Field(L("API server", "سرور کا پتہ"), serverDraft, Keyboard.Url);
@@ -258,7 +259,7 @@ public partial class Home : ContentPage
         }
         else Link(L("Connection settings", "کنکشن کی ترتیبات"), "", () => { showConnection = true; PhoneLogin(); return Task.CompletedTask; });
 #if DEBUG
-        Text(L("Development account", "آزمائشی اکاؤنٹ") + " · " + (Partner ? "03000000002" : "03000000001"), 13);
+        Text(L("Development account", "آزمائشی اکاؤنٹ") + " · " + (Partner ? "3000000002" : "3000000001"), 13);
 #endif
     }
 

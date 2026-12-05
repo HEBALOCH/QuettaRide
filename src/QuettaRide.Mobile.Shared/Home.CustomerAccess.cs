@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace QuettaRide.Mobile;
 
@@ -6,21 +7,56 @@ public partial class Home
 {
     Entry MobileNumberField()
     {
-        var number = Field(L("Mobile number", "موبائل نمبر"), phone, Keyboard.Telephone);
-        number.Placeholder = "03XX XXXXXXX";
-        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
+        var number = Field(L("Mobile number", "موبائل نمبر"), PakistanLocalDigits(phone), Keyboard.Numeric);
+        number.Placeholder = "3001234567";
+        number.MaxLength = 16;
         return number;
+    }
+
+    static string PakistanLocalDigits(string? raw)
+    {
+        var digits = System.Text.RegularExpressions.Regex.Replace(raw ?? "", @"\D", "");
+        if (digits.StartsWith("0092")) digits = digits[4..];
+        if (digits.StartsWith("92") && digits.Length >= 3 && digits[2] == '3') digits = digits[2..];
+        else if (digits.StartsWith("92") && digits.Length > 10) digits = digits[2..];
+        if (digits.StartsWith("0") && digits.Length > 1) digits = digits[1..];
+        if (digits.Length > 10) digits = digits[..10];
+        return digits;
+    }
+
+    static bool PakistanReady(string? raw)
+    {
+        var local = PakistanLocalDigits(raw);
+        return local.Length == 10 && local[0] == '3';
+    }
+
+    void HoldUntilPakistanNumber(Entry entry, params Button[] gates)
+    {
+        void Apply()
+        {
+            var local = PakistanLocalDigits(entry.Text);
+            if ((entry.Text ?? "") != local)
+            {
+                entry.Text = local;
+                return;
+            }
+            var ready = local.Length == 10 && local[0] == '3';
+            foreach (var gate in gates)
+            {
+                gate.IsEnabled = ready;
+                gate.Opacity = ready ? 1 : 0.42;
+            }
+        }
+        entry.TextChanged += (_, _) => Apply();
+        Apply();
     }
 
     string ReadMobileNumber(Entry field)
     {
-        var value = System.Text.RegularExpressions.Regex.Replace(field.Text ?? "", @"[\s()-]", "");
-        if (value.StartsWith("3") && value.Length == 10) value = "+92" + value;
-        if (value.StartsWith("03")) value = "+92" + value[1..];
-        if (value.StartsWith("923")) value = "+" + value;
-        if (System.Text.RegularExpressions.Regex.IsMatch(value, @"^\+923[0-9]{9}$")) return value;
+        var local = PakistanLocalDigits(field.Text);
+        if (local.Length == 10 && local[0] == '3') return "+92" + local;
         field.Focus();
-        throw new Exception(L("Enter a Pakistani mobile number, for example 0300 1234567.", "پاکستانی موبائل نمبر درج کریں، مثلاً 0300 1234567۔"));
+        throw new Exception(L("Enter the 10 digits after +92, for example 3001234567.", "پلس 92 کے بعد 10 ہندسے درج کریں، مثلاً 3001234567۔"));
     }
 
     Entry CustomerPassword(string label)
@@ -52,7 +88,6 @@ public partial class Home
         sheet.Add(ScenicNote(L("Rides and deliveries across Quetta.", "کوئٹہ میں سواری اور ترسیل۔")));
         sheet.Add(ScenicCaption(L("Mobile number", "موبائل نمبر")));
         var number = ScenicPhone(phone, out var box);
-        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
         sheet.Add(box);
         Task Next()
         {
@@ -60,8 +95,10 @@ public partial class Home
             SignPassword();
             return Task.CompletedTask;
         }
-        number.Completed += (_, _) => _ = Run(Next);
-        sheet.Add(ScenicGold(L("Next", "آگے"), Next));
+        number.Completed += (_, _) => { if (PakistanReady(number.Text)) _ = Run(Next); };
+        var next = ScenicGold(L("Next", "آگے"), Next);
+        sheet.Add(next);
+        HoldUntilPakistanNumber(number, next);
         sheet.Add(ScenicSwap(L("Don't have an account?", "اکاؤنٹ نہیں ہے؟"), L("Sign up", "سائن اپ"), () => { SignUpForm(); return Task.CompletedTask; }));
         ConnectionLink(sheet, () => SignWelcome());
     }
@@ -112,7 +149,6 @@ public partial class Home
         sheet.Add(nameBox);
         sheet.Add(ScenicCaption(L("Mobile number", "موبائل نمبر")));
         var number = ScenicPhone(phone, out var phoneBox);
-        number.TextChanged += (_, e) => phone = e.NewTextValue ?? "";
         sheet.Add(phoneBox);
         sheet.Add(ScenicCaption(L("Password", "پاس ورڈ")));
         var password = ScenicSecret(L("Password", "پاس ورڈ"), out var passBox);
@@ -175,8 +211,10 @@ public partial class Home
         name.ReturnType = ReturnType.Next;
         name.Completed += (_, _) => number.Focus();
         password.Completed += (_, _) => confirm.Focus();
-        confirm.Completed += (_, _) => _ = Run(Submit);
-        sheet.Add(ScenicDark(L("Sign up", "سائن اپ"), Submit));
+        confirm.Completed += (_, _) => { if (PakistanReady(number.Text)) _ = Run(Submit); };
+        var signup = ScenicDark(L("Sign up", "سائن اپ"), Submit);
+        sheet.Add(signup);
+        HoldUntilPakistanNumber(number, signup);
         sheet.Add(ScenicSwap(L("Already have an account?", "پہلے سے اکاؤنٹ ہے؟"), L("Sign in", "سائن ان"), () => { SignWelcome(); return Task.CompletedTask; }));
         ConnectionLink(sheet, SignUpForm);
     }
@@ -196,15 +234,11 @@ public partial class Home
 
     Entry ScenicPhone(string value, out Border box)
     {
-        var local = value;
-        if (local.StartsWith("+92")) local = local[3..];
-        else if (local.StartsWith("92")) local = local[2..];
-        else if (local.StartsWith("0")) local = local[1..];
         var entry = new Entry
         {
-            Text = local, Placeholder = "3000000000", FontSize = 16, HeightRequest = 48,
+            Text = PakistanLocalDigits(value), Placeholder = "3001234567", FontSize = 16, HeightRequest = 48,
             BackgroundColor = Colors.Transparent, TextColor = C("#111827"), PlaceholderColor = C("#9CA3AF"),
-            Keyboard = Keyboard.Telephone, MaxLength = 11, FlowDirection = FlowDirection.LeftToRight
+            Keyboard = Keyboard.Numeric, MaxLength = 16, FlowDirection = FlowDirection.LeftToRight
         };
         var prefix = new Label { Text = "🇵🇰  +92", FontSize = 16, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center };
         var line = new BoxView { WidthRequest = 1, Color = C("#E5E7EB"), Margin = new Thickness(10, 12) };
@@ -299,8 +333,10 @@ public partial class Home
             if (shownResetCode.Length != 4) throw new Exception(L("The reset code did not arrive. Try again.", "کوڈ نہیں ملا۔ دوبارہ کوشش کریں۔"));
             ShowResetCode(shownResetCode);
         }
-        cnic.Completed += (_, _) => _ = Run(Confirm);
-        sheet.Add(ScenicGold(L("Confirm and show code", "تصدیق کریں اور کوڈ دیکھیں"), Confirm));
+        cnic.Completed += (_, _) => { if (PakistanReady(number.Text)) _ = Run(Confirm); };
+        var confirmOwner = ScenicGold(L("Confirm and show code", "تصدیق کریں اور کوڈ دیکھیں"), Confirm);
+        sheet.Add(confirmOwner);
+        HoldUntilPakistanNumber(number, confirmOwner);
         sheet.Add(ScenicSwap(L("Remembered it?", "پاس ورڈ یاد آگیا؟"), L("Sign in", "سائن ان"), () => { SignPassword(); return Task.CompletedTask; }));
     }
 
