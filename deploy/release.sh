@@ -48,6 +48,18 @@ if [[ -L "$root/current" ]]; then
     gzip -t "$snapshot/private-data.tgz"
 fi
 
+# The health check can pass before Postgres accepts a database connection.
+# psql then exits 2, which is what was failing the release check.
+ready=0
+for _ in $(seq 1 40); do
+    if "${compose[@]}" exec -T db pg_isready -U postgres -d QRDB; then
+        ready=1
+        break
+    fi
+    sleep 3
+done
+[[ $ready -eq 1 ]] || { echo "Postgres did not accept connections."; exit 1; }
+
 # Give the runtime role access to QRDB's schema. Only the database owner installs PostGIS.
 set -a
 source "$root/.env"

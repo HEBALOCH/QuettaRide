@@ -1,19 +1,9 @@
 name: Quetta Ride Android downloads
+# A merge does not start this file. The API workflow builds the phone
+# after the server deploy, so the two cannot run beside each other.
+# This file is only the manual rebuild.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/android.yml'
-      - 'tools/publish-android.sh'
-      - 'src/QuettaRide.Customer/**'
-      - 'src/QuettaRide.Partner/**'
-      - 'src/QuettaRide.Mobile.Shared/**'
-      - 'src/QuettaRide.Core/ZoneGeometry.cs'
-      - 'src/QuettaRide.Core/TestDevice.cs'
-      - 'src/QuettaRide.Api/wwwroot/**'
-      - 'Directory.Build.props'
-      - 'global.json'
 permissions:
   contents: read
 concurrency:

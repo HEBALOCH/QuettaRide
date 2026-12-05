@@ -34,6 +34,8 @@ jobs:
           QR_TEST_CONFIGURATION=Release python3 tests/journey.py --in-process
       - name: Build and exercise the production deployment
         run: |
+          set -euo pipefail
+          echo "Building the API image"
           docker build -t "quetta-ride-api:$GITHUB_SHA" .
           release="$RUNNER_TEMP/quetta-ride/releases/$GITHUB_SHA"
           install -d -m 700 "$release"
@@ -44,8 +46,11 @@ jobs:
           export TESTING_CUSTOMER_HASH="$(printf %s "$QR_TEST_CUSTOMER_INVITE" | sha256sum | cut -d' ' -f1)"
           export TESTING_RIDER_HASH="$(printf %s "$QR_TEST_RIDER_INVITE" | sha256sum | cut -d' ' -f1)"
           export TESTING_ENDS_AT="$(date -ud '+1 day' -Is)"
+          echo "Checking the release the first time"
           bash "$release/release.sh"
+          echo "Checking the release again"
           bash "$release/release.sh"
+          echo "Checking the private test server"
           python3 tests/testing_release.py http://127.0.0.1:5291
       - name: Package verified image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -99,3 +104,60 @@ jobs:
           curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; info=json.load(sys.stdin); assert info["development"] is False; print("Configured public contact and transfer options", {"phone":bool(info["supportPhone"]),"WhatsApp":bool(info["supportWhatsApp"]),**{k:bool(v) for k,v in info["paymentChannels"].items()}})'
           curl -fsS --max-time 15 https://ride.sarpadi.com/admin/login | grep -qi password
           curl -fsS --max-time 15 https://ride.sarpadi.com/test | grep -F 'Download rider APK' > /dev/null
+
+  android:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[admin-only]')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [production, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+      - name: Include configured Firebase Android clients
+        if: matrix.flavor == 'production'
+        env:
+          CUSTOMER_FIREBASE: ${{ secrets.ANDROID_CUSTOMER_FIREBASE_JSON }}
+          PARTNER_FIREBASE: ${{ secrets.ANDROID_PARTNER_FIREBASE_JSON }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          for app in ("Customer", "Partner"):
+              value = os.environ.get(app.upper() + "_FIREBASE")
+              if not value:
+                  print(f"{app}: Firebase client configuration is absent")
+                  continue
+              clients = json.loads(value)["client"]
+              package = "pk.quettaride." + app.lower()
+              if not any(c["client_info"].get("android_client_info", {}).get("package_name") == package for c in clients):
+                  raise ValueError(f"Firebase configuration does not include {package}")
+              pathlib.Path(f"src/QuettaRide.{app}/google-services.json").write_text(value)
+          PY
+      - name: Build both standalone release packages
+        run: |
+          set -euo pipefail
+          for app in Customer Partner; do
+            dotnet build "src/QuettaRide.$app" -c Release -p:AndroidPackageFormats=apk \
+              -p:ApplicationVersion=$((GITHUB_RUN_NUMBER+1)) -p:ApplicationDisplayVersion=0.2.0 -p:QuettaRideTesting=${{ matrix.flavor == 'test' }} \
+              -p:RunAOTCompilation=false -p:PublishTrimmed=false
+          done
+      - name: Sign, verify and publish the APKs
+        env:
+          APK_FLAVOR: ${{ matrix.flavor }}
+          VPS_HOST: ${{ vars.VPS_HOST || '187.77.114.126' }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: bash tools/publish-android.sh
+
