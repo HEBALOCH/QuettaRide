@@ -91,35 +91,52 @@ jobs:
           else
             cp deploy/vps-known-hosts ~/.ssh/known_hosts
           fi
-          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "deploy@$VPS_HOST")
+          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "deploy@$VPS_HOST")
           dir="quetta-ride/releases/$GITHUB_SHA"
           "${remote[@]}" "umask 077; mkdir -p '$dir'"
           tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
-          # Stream the archive to a file first. Piping it straight into docker load
-          # was dying in containerd (ingest rename: no such file or directory).
+          # Copy the archive whole, then load it from a file. Streaming it into
+          # docker load made containerd lose the ingest blob during rename.
           echo "Copying the verified image to the VPS"
-          "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          local_bytes=$(wc -c < "$RUNNER_TEMP/quetta-ride-api.tar.gz")
+          "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          remote_bytes=$("${remote[@]}" "wc -c < '$dir/api.tar.gz'")
+          [[ "$local_bytes" == "$remote_bytes" ]] || { echo "Image copy is short ($remote_bytes of $local_bytes)."; exit 1; }
           "${remote[@]}" "bash -s -- '$dir'" << 'EOF'
 set -euo pipefail
 cd "$1"
 echo "Disk before image load"
 df -h /
 docker system df || true
+gzip -t api.tar.gz
+echo "Archive $(wc -c < api.tar.gz) bytes"
 docker image prune -f >/dev/null 2>&1 || true
 docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
 docker builder prune -af >/dev/null 2>&1 || true
+need=$(gzip -l api.tar.gz | awk 'NR==2 {print $2}')
+avail=$(df -B1 / | awk 'NR==2 {print $4}')
+echo "Uncompressed $need bytes, free $avail"
+if [[ "$avail" -lt $((need + 800000000)) ]]; then
+  echo "Disk is tight. Removing unused images, keeping the ones containers are using."
+  docker image prune -af >/dev/null 2>&1 || true
+  docker builder prune -af >/dev/null 2>&1 || true
+  avail=$(df -B1 / | awk 'NR==2 {print $4}')
+  echo "Free after prune $avail"
+fi
 ok=0
 for attempt in 1 2 3; do
-  echo "Loading image, attempt $attempt"
-  if gzip -dc api.tar.gz | docker load; then
+  echo "Loading image from file, attempt $attempt"
+  rm -f api.tar
+  if gzip -dc api.tar.gz > api.tar && docker load --input api.tar; then
     ok=1
     break
   fi
   echo "Image load failed"
+  rm -f api.tar
   docker image prune -f >/dev/null 2>&1 || true
-  sleep 10
+  sleep 15
 done
-rm -f api.tar.gz
+rm -f api.tar api.tar.gz
 [[ $ok -eq 1 ]]
 EOF
           "${remote[@]}" "bash '$dir/release.sh'"
