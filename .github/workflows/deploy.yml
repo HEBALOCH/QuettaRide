@@ -91,11 +91,37 @@ jobs:
           else
             cp deploy/vps-known-hosts ~/.ssh/known_hosts
           fi
-          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "deploy@$VPS_HOST")
+          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "deploy@$VPS_HOST")
           dir="quetta-ride/releases/$GITHUB_SHA"
           "${remote[@]}" "umask 077; mkdir -p '$dir'"
           tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
-          "${remote[@]}" 'docker load' < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          # Stream the archive to a file first. Piping it straight into docker load
+          # was dying in containerd (ingest rename: no such file or directory).
+          echo "Copying the verified image to the VPS"
+          "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          "${remote[@]}" "bash -s -- '$dir'" << 'EOF'
+set -euo pipefail
+cd "$1"
+echo "Disk before image load"
+df -h /
+docker system df || true
+docker image prune -f >/dev/null 2>&1 || true
+docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
+docker builder prune -af >/dev/null 2>&1 || true
+ok=0
+for attempt in 1 2 3; do
+  echo "Loading image, attempt $attempt"
+  if gzip -dc api.tar.gz | docker load; then
+    ok=1
+    break
+  fi
+  echo "Image load failed"
+  docker image prune -f >/dev/null 2>&1 || true
+  sleep 10
+done
+rm -f api.tar.gz
+[[ $ok -eq 1 ]]
+EOF
           "${remote[@]}" "bash '$dir/release.sh'"
           if ! curl -fsS --max-time 10 https://ride.sarpadi.com/health/ready >/dev/null; then
             "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
