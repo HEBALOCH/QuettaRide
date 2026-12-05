@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "pk.quettaride.customer"
 FIXTURE = "03000000001"
+LOCAL = "3000000001"
 ORIGIN = "http://127.0.0.1:5288"
 
 
@@ -124,14 +125,14 @@ class Phone:
         number = editor(nodes, "Mobile number")
         if number is None:
             raise RuntimeError("The mobile number input is not visible.")
-        self.digits(number, FIXTURE, "03XX XXXXXXX")
+        self.digits(number, LOCAL, "3001234567")
         nodes = self.wait(lambda ns: editor(ns, "Mobile number") is not None and
-                          editor(ns, "Mobile number").get("text") == FIXTURE and find(ns, "Send code") is not None,
+                          editor(ns, "Mobile number").get("text") == LOCAL and find(ns, "Send code") is not None,
                           "The fixture number and Send code must both be visible.")
         self.tap(find(nodes, "Send code"))
         nodes = self.wait(lambda ns: find(ns, "Verify your number") is not None,
                           "The phone did not reach verification. Check the app's error and USB connection.")
-        if find(nodes, FIXTURE) is None:
+        if find(nodes, "+92" + LOCAL) is None and find(nodes, FIXTURE) is None:
             raise RuntimeError("The verification screen does not show the test number.")
         code = next((m[1] for n in nodes for label in labels(n)
                      if (m := re.fullmatch(r"Development OTP\D+(\d{6})", label))), None)

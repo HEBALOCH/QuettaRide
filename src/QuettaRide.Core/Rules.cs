@@ -21,7 +21,8 @@ public static class Rules
     {
         var value=Regex.Replace(input ?? "", @"[\s()-]", "");
         if(value.StartsWith("03")) value="+92"+value[1..];
-        if(value.StartsWith("923")) value="+"+value;
+        else if(value.StartsWith("3") && value.Length==10) value="+92"+value;
+        else if(value.StartsWith("923")) value="+"+value;
         if(!Regex.IsMatch(value,@"^\+923[0-9]{9}$")) throw new RuleError("Enter a Pakistani mobile number.",400);
         return value;
     }
