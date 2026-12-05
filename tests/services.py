@@ -50,8 +50,9 @@ def verify(host_dll, folder):
                 else:
                     raise AssertionError("Vehicle test API did not become ready")
             info = {r["vehicleType"]:r for r in j.api("info")[1]["vehicleRates"]}
-            assert set(info) == {"Bike", "Car", "Rickshaw"}
+            assert set(info) == {"Bike", "Car", "Rickshaw", "Cargo"}
             assert info["Car"]["exampleRates"] is False and info["Bike"]["exampleRates"] is True
+            assert info["Cargo"]["fareMultiplierBps"] == 22000 and info["Cargo"]["hourlyRatePaisa"] == 90000
             buyer = j.session("03000000001", "Customer")
             bike = j.session("03000000002", "Partner")
             car = j.session("03000000003", "Partner")

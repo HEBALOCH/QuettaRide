@@ -59,6 +59,15 @@ def check(folder):
     updated = j.api(auth + "login", dict(login, password=reset["password"]))[1]
     assert updated["accountId"] == session["accountId"]
     assert j.api("active", token=updated["accessToken"])[1]["trip"]["id"] == trip
+    j.api(auth + "owner-code", {"phone": phone, "email": "other@example.test", "cnic": details["cnic"]}, ok=(400,))
+    j.api(auth + "owner-code", {"phone": "03120000099", "email": details["email"], "cnic": details["cnic"]}, ok=(404,))
+    shown = j.api(auth + "owner-code", {"phone": phone, "email": details["email"], "cnic": details["cnic"]})[1]
+    code = shown["code"]
+    assert re.fullmatch(r"\d{4}", code)
+    j.api(auth + "reset", {"phone": phone, "code": "0000" if code != "0000" else "1111", "password": "OwnerCode123"}, ok=(400,))
+    j.api(auth + "reset", {"phone": phone, "code": code, "password": "OwnerCode123"})
+    assert j.api(auth + "login", dict(login, password="OwnerCode123"))[1]["accountId"] == session["accountId"]
+    j.api(auth + "reset", {"phone": phone, "code": code, "password": "OwnerCode123"}, ok=(400,))
 
 
 if __name__ == "__main__":

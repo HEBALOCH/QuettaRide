@@ -21,9 +21,10 @@ public sealed class CustomerCredential
     public int ResetAttempts { get; set; }
 }
 
-public record CustomerLogin(string Phone, string Password);
+public record CustomerLogin(string Phone, string Password, string? Name = null);
 public record CustomerDetails(string Cnic, string Email);
 public record RecoveryRequest(string Phone, string Email);
+public record OwnerCheck(string Phone, string Email, string Cnic);
 public record PasswordReset(string Phone, string Code, string Password);
 
 public sealed partial class Accounts
@@ -37,6 +38,7 @@ public sealed partial class Accounts
         var auth = api.MapGroup("/auth/customer").RequireRateLimiting("phone");
         auth.MapPost("/signup", (CustomerLogin input, Accounts accounts) => accounts.SignUp(input));
         auth.MapPost("/login", (CustomerLogin input, Accounts accounts) => accounts.PasswordLogin(input));
+        auth.MapPost("/owner-code", (OwnerCheck input, Accounts accounts) => accounts.ShowOwnerCode(input));
         auth.MapPost("/reset", (PasswordReset input, Accounts accounts) => accounts.ResetPassword(input));
         api.MapPost("/customer/account-details", (CustomerDetails input, ClaimsPrincipal user, Accounts accounts) =>
             accounts.CompleteDetails(user.Id(), input)).RequireAuthorization("Customer");
@@ -77,7 +79,8 @@ public sealed partial class Accounts
         if (Synthetic(phone)) throw new RuleError("This mobile number is reserved.", 400);
         if (await db.Set<Account>().AnyAsync(x => x.Phone == phone && x.Role == "Customer"))
             throw new RuleError("This number already has an account. Sign in to continue.", 409);
-        var account = new Account { Phone = phone, Role = "Customer", Name = "Customer" };
+        var name = string.IsNullOrWhiteSpace(input.Name) ? "Customer" : Rules.Required(input.Name, 80);
+        var account = new Account { Phone = phone, Role = "Customer", Name = name };
         var credential = new CustomerCredential { AccountId = account.Id };
         credential.PasswordHash = passwords.HashPassword(credential, input.Password);
         db.Add(account);
@@ -113,6 +116,29 @@ public sealed partial class Accounts
         credential.Email = customerDetails.Protect(email);
         return Results.NoContent();
     }
+
+    async Task<IResult> ShowOwnerCode(OwnerCheck input)
+    {
+        var phone = Rules.Phone(input.Phone);
+        var email = EmailAddress(input.Email);
+        var cnic = Digits(input.Cnic);
+        if (cnic.Length != 13) throw new RuleError("Enter the 13 digits on your CNIC.", 400);
+        var credential = await CredentialFor(phone).SingleOrDefaultAsync();
+        if (credential == null) throw new RuleError("This number does not have an account. Create one to continue.", 404);
+        if (credential.Email == null || credential.Cnic == null)
+            throw new RuleError("This account has no CNIC and email yet. Sign in with your password or by SMS, then add them.", 409);
+        var ownerEmail = customerDetails.Unprotect(credential.Email);
+        var ownerCnic = Digits(customerDetails.Unprotect(credential.Cnic));
+        if (!string.Equals(email, ownerEmail, StringComparison.OrdinalIgnoreCase) || !string.Equals(cnic, ownerCnic, StringComparison.Ordinal))
+            throw new RuleError("These details do not match the owner of this number.", 400);
+        var code = RandomNumberGenerator.GetInt32(0, 10_000).ToString("D4");
+        credential.ResetCode = recoveryCodes.Protect(code);
+        credential.ResetUntil = DateTime.UtcNow.AddMinutes(10);
+        credential.ResetAttempts = 0;
+        return Results.Ok(new { code });
+    }
+
+    static string Digits(string? value) => new(value?.Where(char.IsDigit).ToArray() ?? []);
 
     async Task<IResult> RequestRecovery(RecoveryRequest input, CancellationToken ct)
     {
@@ -177,8 +203,11 @@ public sealed partial class Accounts
         if (credential?.ResetCode == null || credential.ResetUntil <= DateTime.UtcNow || credential.ResetAttempts >= 5)
             return invalid;
         credential.ResetAttempts++;
-        if (input.Code is not { Length: 8 } || !CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(recoveryCodes.Unprotect(credential.ResetCode)), Encoding.UTF8.GetBytes(input.Code)))
+        string expected;
+        try { expected = recoveryCodes.Unprotect(credential.ResetCode); }
+        catch (Exception) { return invalid; }
+        if (input.Code is not { Length: 4 or 8 } || input.Code.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(input.Code)))
             return invalid;
         credential.PasswordHash = passwords.HashPassword(credential, input.Password);
         credential.ResetCode = null;

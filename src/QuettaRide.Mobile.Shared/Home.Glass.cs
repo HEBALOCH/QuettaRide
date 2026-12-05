@@ -324,84 +324,151 @@ public partial class Home
 
     void ScenicLoad(string caption)
     {
-        Glass(true);
-        TintBar("#E7F0F6");
-        var root = new Grid();
-        root.Add(new Image { Source = "quetta_day", Aspect = Aspect.AspectFill });
-        root.Add(new BoxView { Color = Color.FromRgba(255, 248, 240, 0.34), InputTransparent = true });
-        var words = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(6), HorizontalOptions = LayoutOptions.Center };
-        words.Add(new Label { Text = "Quetta Ride", FontSize = 28, FontAttributes = FontAttributes.Bold, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
-        words.Add(new Label { Text = L("Rides & deliveries", "سواریاں اور ترسیل"), FontSize = 13, TextColor = C("#6B5A3E"), HorizontalTextAlignment = TextAlignment.Center });
-        words.Add(new ActivityIndicator { IsRunning = true, Color = C("#C4922E"), WidthRequest = 36, HeightRequest = 36, Margin = new Thickness(0, 6, 0, 0), HorizontalOptions = LayoutOptions.Center });
-        words.Add(new Label { Text = caption, FontSize = 16, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
-        root.Add(new Border
-        {
-            Content = words, BackgroundColor = Color.FromRgba(255, 255, 255, 0.9), StrokeThickness = 0,
-            Padding = new Thickness(26, 22), Margin = new Thickness(32),
-            HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center,
-            StrokeShape = new RoundRectangle { CornerRadius = 28 }
-        });
-        Stage.Add(root);
+        ScenicSheet(out var sheet);
+        sheet.Add(new Label { Text = "Quetta Ride", FontSize = 28, FontAttributes = FontAttributes.Bold, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
+        sheet.Add(new Label { Text = L("Rides & deliveries", "سواریاں اور ترسیل"), FontSize = 13, TextColor = C("#6B5A3E"), HorizontalTextAlignment = TextAlignment.Center });
+        sheet.Add(new ActivityIndicator { IsRunning = true, Color = C("#C4922E"), WidthRequest = 36, HeightRequest = 36, Margin = new Thickness(0, 8, 0, 0), HorizontalOptions = LayoutOptions.Center });
+        sheet.Add(new Label { Text = caption, FontSize = 16, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
     }
 
-    void ScenicSheet(out VerticalStackLayout sheet)
+    Grid ScenicRoot()
     {
         Glass(true);
         TintBar("#E7F0F6");
         var root = new Grid();
         root.Add(new Image { Source = "quetta_day", Aspect = Aspect.AspectFill });
-        root.Add(new BoxView { Color = Color.FromRgba(255, 248, 240, 0.28), InputTransparent = true });
-        var top = new Grid
-        {
-            Padding = new Thickness(20, 16, 20, 0),
-            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
-        };
-        var brand = new VerticalStackLayout { Spacing = 0 };
-        brand.Add(new Label { Text = "Quetta Ride", FontSize = 22, FontAttributes = FontAttributes.Bold, TextColor = C("#1F2937") });
-        brand.Add(new Label { Text = L("Rides & deliveries", "سواریاں اور ترسیل"), FontSize = 12, TextColor = C("#6B5A3E") });
-        top.Add(brand);
+        root.Add(new BoxView { Color = Color.FromRgba(255, 255, 255, 0.16), InputTransparent = true });
+        return root;
+    }
+
+    View ScenicBrand()
+    {
+        var mark = new Label { Text = "△", FontSize = 26, TextColor = C("#C4922E"), VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var name = new FormattedString();
+        name.Spans.Add(new Span { Text = "Quetta ", TextColor = C("#C4922E"), FontAttributes = FontAttributes.Bold, FontSize = 22 });
+        name.Spans.Add(new Span { Text = "Ride", TextColor = C("#1F2937"), FontAttributes = FontAttributes.Bold, FontSize = 22 });
+        var words = new VerticalStackLayout { Spacing = 0 };
+        words.Add(new Label { FormattedText = name });
+        words.Add(new Label { Text = L("Rides & deliveries", "سواریاں اور ترسیل"), FontSize = 12, TextColor = C("#6B5A3E") });
+        var brand = new HorizontalStackLayout { Spacing = 0 };
+        brand.Add(mark);
+        brand.Add(words);
+        return brand;
+    }
+
+    Button ScenicLanguageChip()
+    {
         var lang = new Button
         {
             Text = ur ? "EN" : "اردو", TextColor = C("#3F3420"), BackgroundColor = C("#E0B15A"),
-            FontAttributes = FontAttributes.Bold, CornerRadius = 18, WidthRequest = 72, HeightRequest = 40, Padding = 0
+            FontAttributes = FontAttributes.Bold, CornerRadius = 22, WidthRequest = 76, HeightRequest = 44, Padding = 0
         };
         lang.Clicked += (_, _) => SwitchLanguage(null, EventArgs.Empty);
-        top.Add(lang, 1, 0);
-        sheet = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(16, 14, 16, 16) };
+        return lang;
+    }
+
+    View ScenicVehicles()
+    {
+        var art = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+            HeightRequest = 58, Margin = new Thickness(12, 0, 12, 10), InputTransparent = true
+        };
+        art.Add(new Image { Source = "vehicle_rickshaw", HeightRequest = 48, Aspect = Aspect.AspectFit, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End });
+        art.Add(new Image { Source = "vehicle_bike", HeightRequest = 42, Aspect = Aspect.AspectFit, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End }, 1, 0);
+        art.Add(new Image { Source = "vehicle_car", HeightRequest = 40, Aspect = Aspect.AspectFit, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End }, 2, 0);
+        return art;
+    }
+
+    void ScenicSheet(out VerticalStackLayout sheet)
+    {
+        var root = ScenicRoot();
+        var top = new Grid
+        {
+            Padding = new Thickness(18, 14, 18, 0),
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        top.Add(ScenicBrand());
+        top.Add(ScenicLanguageChip(), 1, 0);
+        sheet = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(18, 16, 18, 18) };
         var card = new Border
         {
             Content = new ScrollView { Content = sheet },
-            BackgroundColor = Color.FromRgba(255, 255, 255, 0.9), StrokeThickness = 0,
+            BackgroundColor = Color.FromRgba(255, 255, 255, 0.62),
+            Stroke = Color.FromRgba(255, 255, 255, 0.92),
+            StrokeThickness = 1.2,
             StrokeShape = new RoundRectangle { CornerRadius = 28 },
-            Margin = new Thickness(14, 8, 14, 18), VerticalOptions = LayoutOptions.End
+            Margin = new Thickness(14, 10, 14, 6)
         };
-        var page = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
+        card.Shadow = SoftShadow();
+        var page = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star),
+                new RowDefinition(GridLength.Auto)
+            }
+        };
         page.Add(top);
         page.Add(card, 0, 1);
+        page.Add(ScenicVehicles(), 0, 2);
         root.Add(page);
         Stage.Add(root);
     }
 
     static Label ScenicTitle(string text) => new()
     {
-        Text = text, TextColor = C("#1F2937"), FontSize = 28, FontAttributes = FontAttributes.Bold, HorizontalTextAlignment = TextAlignment.Center
+        Text = text, TextColor = C("#1F2937"), FontSize = 30, FontAttributes = FontAttributes.Bold, HorizontalTextAlignment = TextAlignment.Start
+    };
+
+    static Label ScenicNote(string text) => new()
+    {
+        Text = text, TextColor = C("#4B5563"), FontSize = 14, HorizontalTextAlignment = TextAlignment.Start, Margin = new Thickness(0, -2, 0, 4)
+    };
+
+    static Label ScenicCaption(string text) => new()
+    {
+        Text = text, TextColor = C("#374151"), FontSize = 14, Margin = new Thickness(2, 6, 0, 0)
     };
 
     Entry ScenicInput(string placeholder, string value, Keyboard? keyboard, bool password, out Border box)
     {
         var entry = new Entry
         {
-            Text = value, Placeholder = placeholder, IsPassword = password, FontSize = 17, HeightRequest = 48,
-            BackgroundColor = Colors.Transparent, TextColor = C("#111827"), PlaceholderColor = C("#6B7280"),
+            Text = value, Placeholder = placeholder, IsPassword = password, FontSize = 16, HeightRequest = 48,
+            BackgroundColor = Colors.Transparent, TextColor = C("#111827"), PlaceholderColor = C("#9CA3AF"),
             Keyboard = keyboard ?? Keyboard.Default
         };
         if (keyboard == Keyboard.Telephone || keyboard == Keyboard.Numeric) entry.FlowDirection = FlowDirection.LeftToRight;
         box = new Border
         {
-            Content = entry, BackgroundColor = Color.FromRgba(255, 255, 255, 0.94), StrokeThickness = 0,
-            Padding = new Thickness(16, 0), StrokeShape = new RoundRectangle { CornerRadius = 24 }
+            Content = entry, BackgroundColor = Color.FromRgba(255, 255, 255, 0.78),
+            Stroke = Color.FromRgba(255, 255, 255, 0.95), StrokeThickness = 1,
+            Padding = new Thickness(14, 0), StrokeShape = new RoundRectangle { CornerRadius = 22 }
         };
         fields.Add(entry);
+        return entry;
+    }
+
+    Entry ScenicSecret(string placeholder, out Border box)
+    {
+        var entry = ScenicInput(placeholder, "", Keyboard.Default, true, out box);
+        var eye = new Button
+        {
+            Text = L("Show", "دکھائیں"), TextColor = C("#C4922E"), BackgroundColor = Colors.Transparent,
+            FontSize = 13, Padding = new Thickness(4, 0), FontAttributes = FontAttributes.Bold
+        };
+        eye.Clicked += (_, _) =>
+        {
+            entry.IsPassword = !entry.IsPassword;
+            eye.Text = entry.IsPassword ? L("Show", "دکھائیں") : L("Hide", "چھپائیں");
+        };
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        row.Add(entry);
+        row.Add(eye, 1, 0);
+        box.Content = row;
+        box.Padding = new Thickness(14, 0, 6, 0);
         return entry;
     }
 
@@ -410,7 +477,18 @@ public partial class Home
         var button = new Button
         {
             Text = text, TextColor = C("#2A2416"), BackgroundColor = C("#E0B15A"), FontAttributes = FontAttributes.Bold,
-            CornerRadius = 26, HeightRequest = 52, TextTransform = TextTransform.None
+            CornerRadius = 26, HeightRequest = 52, TextTransform = TextTransform.None, Margin = new Thickness(0, 6, 0, 0)
+        };
+        button.Clicked += (_, _) => _ = Run(act);
+        return button;
+    }
+
+    Button ScenicDark(string text, Func<Task> act)
+    {
+        var button = new Button
+        {
+            Text = text, TextColor = Colors.White, BackgroundColor = C("#1F2937"), FontAttributes = FontAttributes.Bold,
+            CornerRadius = 26, HeightRequest = 52, TextTransform = TextTransform.None, Margin = new Thickness(0, 6, 0, 0)
         };
         button.Clicked += (_, _) => _ = Run(act);
         return button;
@@ -420,12 +498,26 @@ public partial class Home
     {
         var button = new Button
         {
-            Text = text, TextColor = C("#1F2937"), BackgroundColor = Colors.Transparent,
-            BorderColor = C("#E0B15A"), BorderWidth = 1.5, FontAttributes = FontAttributes.Bold,
+            Text = text, TextColor = C("#1F2937"), BackgroundColor = Color.FromRgba(255, 255, 255, 0.28),
+            BorderColor = C("#E0B15A"), BorderWidth = 1.4, FontAttributes = FontAttributes.Bold,
             CornerRadius = 26, HeightRequest = 50, TextTransform = TextTransform.None
         };
         button.Clicked += (_, _) => _ = Run(act);
         return button;
+    }
+
+    View ScenicSwap(string plain, string gold, Func<Task> act)
+    {
+        var row = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+        row.Add(new Label { Text = plain, TextColor = C("#4B5563"), FontSize = 14, VerticalOptions = LayoutOptions.Center });
+        var link = new Button
+        {
+            Text = gold, TextColor = C("#C4922E"), BackgroundColor = Colors.Transparent, FontAttributes = FontAttributes.Bold,
+            FontSize = 14, Padding = new Thickness(2, 0), TextTransform = TextTransform.None
+        };
+        link.Clicked += (_, _) => _ = Run(act);
+        row.Add(link);
+        return row;
     }
 
     async Task CustomerProfile()
@@ -438,21 +530,25 @@ public partial class Home
             if (raw.Length > 0) photo = Convert.FromBase64String(raw);
         }
         catch (Exception) { }
-        Glass(true);
+        var root = ScenicRoot();
         Tabs.IsVisible = api.LoggedIn;
-        var root = new Grid();
-        root.Add(new Image { Source = "quetta_day", Aspect = Aspect.AspectFill, Opacity = 0.45f });
-        root.Add(new BoxView { Color = Color.FromRgba(236, 244, 248, 0.78) });
-        var stack = new VerticalStackLayout { Padding = new Thickness(18, 28, 18, 36), Spacing = 10 };
+        var top = new Grid
+        {
+            Padding = new Thickness(18, 14, 18, 0),
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        top.Add(ScenicBrand());
+        top.Add(ScenicLanguageChip(), 1, 0);
+        var stack = new VerticalStackLayout { Padding = new Thickness(16, 8, 16, 12), Spacing = 10 };
         var face = new Image
         {
             Source = photo == null ? "tab_account" : ImageSource.FromStream(() => new MemoryStream(photo)),
-            Aspect = Aspect.AspectFill, WidthRequest = 92, HeightRequest = 92
+            Aspect = Aspect.AspectFill, WidthRequest = 84, HeightRequest = 84
         };
         var ring = new Border
         {
-            Content = face, WidthRequest = 104, HeightRequest = 104, Padding = 3, BackgroundColor = Colors.White,
-            Stroke = C("#E0B15A"), StrokeThickness = 3, StrokeShape = new RoundRectangle { CornerRadius = 52 },
+            Content = face, WidthRequest = 96, HeightRequest = 96, Padding = 3, BackgroundColor = Color.FromRgba(255, 255, 255, 0.85),
+            Stroke = C("#E0B15A"), StrokeThickness = 3, StrokeShape = new RoundRectangle { CornerRadius = 48 },
             HorizontalOptions = LayoutOptions.Center
         };
         Tap(ring, async () =>
@@ -466,43 +562,94 @@ public partial class Home
             await api.Call("customer/portrait", file: image.ToArray());
             await CustomerProfile();
         });
-        stack.Add(ring);
-        stack.Add(new Label { Text = profile?.Str("name") is { Length: > 0 } person ? person : L("Your profile", "آپ کا پروفائل"), FontSize = 22, FontAttributes = FontAttributes.Bold, TextColor = C("#1d3c4f"), HorizontalTextAlignment = TextAlignment.Center });
-        stack.Add(new Label { Text = L("Tap the photo to change it", "تصویر بدلنے کے لیے اس پر ٹیپ کریں"), FontSize = 13, TextColor = C("#5C6B76"), HorizontalTextAlignment = TextAlignment.Center });
-        void Row(string english, string urduText, Func<Task> act)
+        var displayName = profile?.Str("name") is { Length: > 0 } person ? person : L("Your profile", "آپ کا پروفائل");
+        var heroBody = new VerticalStackLayout { Padding = new Thickness(12, 18, 12, 16), Spacing = 6 };
+        heroBody.Add(ring);
+        heroBody.Add(new Label
         {
-            var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Padding = new Thickness(16, 14) };
-            grid.Add(new Label { Text = english, FontSize = 16, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center });
-            grid.Add(new Label { Text = urduText, FontSize = 16, TextColor = C("#6B7280"), VerticalOptions = LayoutOptions.Center }, 1, 0);
-            var card = new Border { Content = grid, BackgroundColor = Color.FromRgba(255, 255, 255, 0.9), StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 18 } };
+            Text = displayName, FontSize = 18, FontAttributes = FontAttributes.Bold,
+            TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center
+        });
+        heroBody.Add(new Label { Text = L("Tap the photo to change it", "تصویر بدلنے کے لیے ٹیپ کریں"), FontSize = 12, TextColor = C("#6B7280"), HorizontalTextAlignment = TextAlignment.Center });
+        var hero = new Border
+        {
+            Content = heroBody,
+            BackgroundColor = Color.FromRgba(255, 255, 255, 0.55),
+            Stroke = Color.FromRgba(255, 255, 255, 0.9),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 28 }
+        };
+        stack.Add(hero);
+        void Row(string icon, string english, string urduText, Func<Task> act)
+        {
+            var grid = new Grid
+            {
+                ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                ColumnSpacing = 12, Padding = new Thickness(12, 10)
+            };
+            grid.Add(new Image { Source = icon, HeightRequest = 26, WidthRequest = 26, VerticalOptions = LayoutOptions.Center });
+            grid.Add(new Label { Text = english, FontSize = 16, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center }, 1, 0);
+            grid.Add(new Label { Text = urduText, FontSize = 15, TextColor = C("#6B7280"), VerticalOptions = LayoutOptions.Center }, 2, 0);
+            var card = new Border
+            {
+                Content = grid, BackgroundColor = Color.FromRgba(255, 255, 255, 0.7),
+                Stroke = Color.FromRgba(255, 255, 255, 0.92), StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = 20 }
+            };
             Tap(card, act);
             stack.Add(card);
         }
-        Row(L("Home", "ہوم"), "ہوم", () => Dashboard());
-        Row(L("Missed Call", "کال"), "مسڈ کال", CallSupport);
-        Row(L("Bookings", "بکنگ"), "تفصیلات", BookingsHome);
-        Row(L("Wallet", "والیٹ"), "بٹوا", WalletHome);
-        Row(L("Contact Us", "رابطہ"), "رابطہ", ContactUs);
-        Row(L("My details", "تفصیل"), "تفصیل", Account);
-        var lang = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) }, Padding = new Thickness(16, 12) };
-        lang.Add(new Label { Text = "English", FontSize = 15, TextColor = C("#1F2937"), HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center });
+        Row("menu_home", L("Home", "ہوم"), "ہوم", () => Dashboard());
+        Row("menu_bell", L("Missed Call", "کال"), "مسڈ کال", CallSupport);
+        Row("menu_calendar", L("Bookings", "بکنگ"), "تفصیلات", BookingsHome);
+        Row("menu_wallet", L("Wallet", "والیٹ"), "بٹوا", WalletHome);
+        Row("menu_headset", L("Contact Us", "رابطہ"), "رابطہ", ContactUs);
+        var lang = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 10, Padding = new Thickness(16, 12)
+        };
+        lang.Add(new Label { Text = L("Language", "زبان"), FontSize = 16, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center });
         var knob = new Border
         {
-            WidthRequest = 26, HeightRequest = 26, BackgroundColor = C("#E0B15A"), StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 13 }, HorizontalOptions = ur ? LayoutOptions.End : LayoutOptions.Start
+            WidthRequest = 24, HeightRequest = 24, BackgroundColor = Colors.White, StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            HorizontalOptions = ur ? LayoutOptions.End : LayoutOptions.Start
         };
         var track = new Border
         {
-            Content = knob, WidthRequest = 62, HeightRequest = 32, BackgroundColor = C("#F7F3EA"), Stroke = C("#E0B15A"), StrokeThickness = 1, Padding = 3,
-            StrokeShape = new RoundRectangle { CornerRadius = 16 }
+            Content = knob, WidthRequest = 52, HeightRequest = 30, Padding = 3,
+            BackgroundColor = ur ? C("#22C55E") : C("#D1D5DB"), StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 15 }, VerticalOptions = LayoutOptions.Center
         };
         var languageTap = new TapGestureRecognizer();
         languageTap.Tapped += (_, _) => SwitchLanguage(null, EventArgs.Empty);
         track.GestureRecognizers.Add(languageTap);
         lang.Add(track, 1, 0);
-        lang.Add(new Label { Text = "اردو", FontSize = 15, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center }, 2, 0);
-        stack.Add(new Border { Content = lang, BackgroundColor = Color.FromRgba(255, 255, 255, 0.9), StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 18 } });
-        var partner = ScenicGold(L("Become a partner", "پارٹنر بنیں"), () =>
+        lang.Add(new Label { Text = ur ? "اردو" : "English", FontSize = 15, TextColor = C("#1F2937"), VerticalOptions = LayoutOptions.Center }, 2, 0);
+        stack.Add(new Border
+        {
+            Content = lang, BackgroundColor = Color.FromRgba(255, 255, 255, 0.7),
+            Stroke = Color.FromRgba(255, 255, 255, 0.92), StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 20 }
+        });
+        var partnerWords = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 8, Padding = new Thickness(16, 0)
+        };
+        partnerWords.Add(new Image { Source = "vehicle_car", HeightRequest = 28, WidthRequest = 52, VerticalOptions = LayoutOptions.Center });
+        partnerWords.Add(new Label
+        {
+            Text = L("Become a partner", "پارٹنر بنیں"), TextColor = C("#E0B15A"), FontAttributes = FontAttributes.Bold,
+            FontSize = 16, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center
+        }, 1, 0);
+        var partner = new Border
+        {
+            Content = partnerWords, HeightRequest = 54, BackgroundColor = C("#1A2332"), Stroke = C("#E0B15A"), StrokeThickness = 1.4,
+            StrokeShape = new RoundRectangle { CornerRadius = 27 }
+        };
+        Tap(partner, () =>
         {
             Glass(false);
             Start("partner-note", L("Become a rider", "رائیڈر بنیں"));
@@ -514,15 +661,20 @@ public partial class Home
             Button(L("Contact the office", "دفتر سے رابطہ کریں"), ContactUs);
             return Task.CompletedTask;
         });
-        partner.BackgroundColor = C("#1F2937");
-        partner.TextColor = C("#E0B15A");
         stack.Add(partner);
-        stack.Add(ScenicLine(L("Sign out", "سائن آؤٹ"), async () =>
+        stack.Add(ScenicSwap(L("Signed in on this phone.", "اس فون پر سائن ان ہے۔"), L("Sign out", "سائن آؤٹ"), async () =>
         {
             await api.Call("auth/logout", new { });
             EndSession();
         }));
-        root.Add(new ScrollView { Content = stack });
+        var page = new Grid
+        {
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+        };
+        page.Add(top);
+        page.Add(new ScrollView { Content = stack }, 0, 1);
+        page.Add(ScenicVehicles(), 0, 2);
+        root.Add(page);
         Stage.Add(root);
     }
 
@@ -842,7 +994,7 @@ public partial class Home
             long fare = classEstimates.TryGetValue(type, out var priced) ? (long)priced.Num("fare") : -1;
             if (selected && offeredFarePaisa is long custom) fare = custom;
             var stack = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(4, 8), WidthRequest = 86 };
-            stack.Add(new Image { Source = type == "Parcel" ? "service_parcel" : type == "Rickshaw" ? "vehicle_rickshaw" : type == "Bike" ? "vehicle_bike" : "vehicle_car", HeightRequest = 36, Aspect = Aspect.AspectFit });
+            stack.Add(new Image { Source = type == "Parcel" ? "service_parcel" : VehicleArt(type), HeightRequest = 36, Aspect = Aspect.AspectFit });
             stack.Add(new Label
             {
                 Text = service == "Parcel" && type == "Bike" ? L("Small", "چھوٹا") : service == "Parcel" && type == "Rickshaw" ? L("Large", "بڑا") : VehicleName(type),

@@ -66,9 +66,8 @@ public partial class Home
         var shown = new List<string>();
         if (FeatureOn("Ride"))
         {
-            foreach (var type in new[] { "Bike", "Rickshaw", "Car", "CarBusiness" })
-                if (bookable.Contains(type) || VehicleEnabled(type)) shown.Add(type);
-            if (bookable.Contains("Cargo") && !shown.Contains("Cargo")) shown.Add("Cargo");
+            foreach (var type in new[] { "Bike", "Rickshaw", "Car", "CarBusiness", "Cargo" })
+                if (bookable.Contains(type) || (type != "Cargo" && VehicleEnabled(type))) shown.Add(type);
         }
         if (bookable.Contains("Parcel")) shown.Add("Parcel");
         return shown;
