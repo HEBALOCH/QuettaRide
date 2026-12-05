@@ -4,7 +4,7 @@ public partial class Home
 {
     void OpenMenu(object? sender,EventArgs _)
     {
-        if (!Partner) { CustomerDrawer(); return; }
+        if (!Partner) { _ = Run(CustomerProfile); return; }
         MenuItems.Clear();
         if (MenuItems.Parent is ScrollView sheet)
             sheet.BackgroundColor = Color.FromArgb(Partner ? "#12233D" : "#128A3E");

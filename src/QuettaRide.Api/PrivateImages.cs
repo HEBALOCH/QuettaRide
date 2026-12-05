@@ -41,7 +41,7 @@ internal static class PrivateImages
             canvas.Clear(SKColors.White);
             canvas.Scale((float)outputWidth / orientedWidth, (float)outputHeight / orientedHeight);
             var transform = Orientation(origin, width, height);
-            canvas.Concat(ref transform);
+            canvas.Concat(in transform);
             using var source = SKImage.FromBitmap(pixels);
             canvas.DrawImage(source, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
         }

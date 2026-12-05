@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# One release at a time, including the Android build. A second merge waits
+# instead of deploying beside the first. Never cancel a run that has started.
+concurrency:
+  group: quetta-ride-release
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -20,6 +26,7 @@ jobs:
           global-json-file: global.json
       - name: Test admin permissions and dashboard
         run: |
+          set -euo pipefail
           dotnet build tests/QuettaRide.TestHost -c Release
           node --test tests/map-motion.cjs
           dotnet tests/QuettaRide.TestHost/bin/Release/net10.0/QuettaRide.TestHost.dll --verify-place-search
@@ -55,9 +62,6 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
-    concurrency:
-      group: quetta-ride-production
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

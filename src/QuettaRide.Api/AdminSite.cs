@@ -117,26 +117,25 @@ public static class SiteDesk
             <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
             <title>{{System.Net.WebUtility.HtmlEncode(page.Title)}} · Quetta Ride</title>
             <style>
-            body { margin:0; font:16px/1.55 "Segoe UI",sans-serif; color:#14261c; background:#f3f6f1; }
-            header { display:flex; justify-content:space-between; gap:1rem; align-items:center; flex-wrap:wrap; padding:.9rem 5vw; background:#14532d; color:#fff; }
-            header a, header summary { color:#fff; text-decoration:none; }
-            header .drop a { color:#14532d; }
-            nav { display:flex; flex-wrap:wrap; gap:.35rem .9rem; align-items:center; }
-            nav a { margin:0; }
+            body { margin:0; font:16px/1.55 "Segoe UI",sans-serif; color:#1c2b33; background:#e7eef2 url('/quetta-day.jpg') center 30% / cover no-repeat fixed; }
+            .hero { min-height:220px; }
+            header { display:flex; justify-content:flex-end; gap:.8rem; align-items:center; flex-wrap:wrap; padding:.85rem 5vw; }
+            header a, header summary { color:#1d3c4f; text-decoration:none; font-weight:650; background:rgba(255,255,255,.82); border-radius:999px; padding:.35rem .8rem; }
+            nav { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }
             .drop { position:relative; }
             .drop summary { cursor:pointer; list-style:none; }
             .drop summary::-webkit-details-marker { display:none; }
-            .drop a { display:block; padding:.35rem .7rem; color:#14532d; background:#fff; border-radius:.4rem; }
-            .drop[open] { background:#0f3d22; border-radius:.5rem; padding:.2rem .45rem .45rem; }
-            .banner { padding:.35rem 5vw .9rem; background:#14532d; color:#d1fae5; font-size:.92rem; }
-            .slider { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.7rem; width:min(980px,92vw); margin:1.2rem auto 0; }
-            .slider figure { margin:0; background:#fff; border-radius:1rem; overflow:hidden; box-shadow:0 8px 24px #14532d14; }
-            .slider img { display:block; width:100%; height:160px; object-fit:cover; background:#dbe7df; }
+            .drop a { display:block; margin-top:.3rem; color:#1d3c4f; background:#fff; }
+            .banner { padding:.2rem 5vw 1rem; color:#1d3c4f; font-size:.95rem; }
+            .slider { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.7rem; width:min(980px,92vw); margin:0 auto; }
+            .slider figure { margin:0; background:#fff; border-radius:1rem; overflow:hidden; box-shadow:0 8px 24px #1d3c4f22; }
+            .slider img { display:block; width:100%; height:160px; object-fit:cover; background:#d5e0e6; }
             .slider figcaption { display:grid; gap:.15rem; padding:.7rem .85rem .9rem; }
-            main { width:min(820px,90vw); margin:1.2rem auto 2rem; background:rgba(255,255,255,.86); border:1px solid #d7e5db; border-radius:1.2rem; padding:1.5rem 1.3rem; }
-            footer { padding:1.2rem 5vw 2.2rem; color:#3f5348; font-size:.9rem; }
+            main { width:min(820px,90vw); margin:0 auto 2rem; background:rgba(255,255,255,.92); border:1px solid #d5e2ea; border-top:4px solid #e0b15a; border-radius:1.2rem; padding:1.5rem 1.3rem; }
+            footer { padding:1.2rem 5vw 2.2rem; color:#3d5160; font-size:.9rem; }
+            footer a { color:#1d3c4f; }
             </style>
-            <header><strong>Quetta Ride</strong><nav>{{menu}}</nav></header>
+            <div class=hero><header><nav>{{menu}}</nav></header></div>
             <div class=banner>{{System.Net.WebUtility.HtmlEncode(book.Header)}}</div>
             {{slider}}
             <main><h1>{{System.Net.WebUtility.HtmlEncode(page.Title)}}</h1>{{page.Body}}</main>

@@ -202,6 +202,7 @@ public partial class Home : ContentPage
                 case "instalmentdetail": await InstalmentDetails(instalmentId); break;
                 case "ordercontents": await OrderContents(basketTripId); break;
                 case "history": await History(); break;
+                case "menu": await CustomerProfile(); break;
                 case "profile": await Account(); break;
                 case "earnings": await Earnings(); break;
                 case "training": await Training(true); break;
@@ -215,7 +216,7 @@ public partial class Home : ContentPage
 
     async void OpenRide(object? sender, EventArgs e) => await Run(() => Dashboard());
     async void OpenHistory(object? sender, EventArgs e) => await Run(History);
-    async void OpenAccount(object? sender, EventArgs e) => await Run(Account);
+    async void OpenAccount(object? sender, EventArgs e) => await Run(() => Partner ? Account() : CustomerProfile());
 
     void Login()
     {

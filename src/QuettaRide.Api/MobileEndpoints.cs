@@ -81,6 +81,19 @@ public static class MobileEndpoints
                 select new{t.Id,t.State,t.Created,q.Fare,q.Pickup,q.Destination,q.ServiceType,q.VehicleType}).Skip(index*30).Take(30).ToListAsync();
             return Results.Ok(rows);
         });
+        c.MapGet("/portrait", async (ClaimsPrincipal u) =>
+        {
+            var path = Path.Combine(root, "portraits", u.Id() + ".jpg");
+            var image = File.Exists(path) ? Convert.ToBase64String(await File.ReadAllBytesAsync(path)) : "";
+            return Results.Ok(new { image });
+        });
+        c.MapPost("/portrait", async (HttpRequest request, ClaimsPrincipal u) =>
+        {
+            if (request.ContentLength is null or < 12 or > 5_000_000) throw new RuleError("Choose a JPEG or PNG up to 5 MB.", 400);
+            var dir = Directory.CreateDirectory(Path.Combine(root, "portraits"));
+            await PrivateImages.Store(request.Body, Path.Combine(dir.FullName, u.Id() + ".jpg"), true, request.HttpContext.RequestAborted);
+            return Results.NoContent();
+        });
         m.MapGet("/trips/{id:guid}",async(Guid id,ClaimsPrincipal u,Rides rides,RideDb db)=>{var t=await Owned(id,u,db);return await rides.View(t,u.Id());});
         m.MapPost("/trips/{id:guid}",(Guid id,TripCommand req,ClaimsPrincipal u,Rides rides)=>rides.Command(u.Id(),id,req));
         m.MapPost("/trips/{id:guid}/support",async(Guid id,Feedback req,ClaimsPrincipal u,RideDb db)=>{await Owned(id,u,db);var s=new Ticket{TripId=id,AccountId=u.Id(),Message=Rules.Required(req.Message,1200),Created=DateTime.UtcNow};db.Add(s);return new{s.Id,s.Status};});

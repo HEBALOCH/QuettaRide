@@ -5,11 +5,17 @@ namespace QuettaRide;
 
 public static class LetterPdf
 {
+    public static string Backdrop { get; set; } = "";
+    static byte[]? art;
+    static int artWidth, artHeight;
+    static bool artLooked;
+
     public static byte[] Build(string title, string subtitle, IReadOnlyList<string> headings, IReadOnlyList<string[]> rows, string office, string phone, string site)
     {
         var flat = Expand(headings, rows);
+        bool banner = Art();
         var pages = new List<string>();
-        int per = 26;
+        int per = banner ? 20 : 26;
         int count = Math.Max(1, (int)Math.Ceiling(flat.Count / (double)per));
         for (int page = 0; page < count; page++)
         {
@@ -57,17 +63,38 @@ public static class LetterPdf
     static string Page(string title, string subtitle, IReadOnlyList<string> headings, IReadOnlyList<string[]> rows, string office, string phone, string site, int page, int pages)
     {
         var b = new StringBuilder();
+        bool banner = Art();
+        float titleY = 760;
         b.Append("0.08 0.32 0.18 RG 1.1 w 28 28 539 786 re S\n");
-        b.Append("0.08 0.45 0.28 rg 36 790 523 28 re f\n");
-        b.Append("1 1 1 rg\n");
-        Text(b, 48, 798, 14, Clean(string.IsNullOrWhiteSpace(office) ? "Quetta Ride" : office));
+        if (banner)
+        {
+            float natural = 523f * artHeight / Math.Max(1, artWidth);
+            float band = Math.Min(168, natural);
+            float skip = natural > band + 40 ? (natural - band) * 0.22f : 0;
+            float top = 814 - band;
+            float imageBottom = top + band + skip - natural;
+            b.Append("q 36 ").Append(top.ToString("0.0", CultureInfo.InvariantCulture)).Append(" 523 ")
+                .Append(band.ToString("0.0", CultureInfo.InvariantCulture)).Append(" re W n\n");
+            b.Append("q 523 0 0 ").Append(natural.ToString("0.0", CultureInfo.InvariantCulture))
+                .Append(" 36 ").Append(imageBottom.ToString("0.0", CultureInfo.InvariantCulture)).Append(" cm /Im0 Do Q\nQ\n");
+            b.Append("0.88 0.69 0.35 RG 1.6 w 36 ").Append((top - 3).ToString("0.0", CultureInfo.InvariantCulture))
+                .Append(" m 559 ").Append((top - 3).ToString("0.0", CultureInfo.InvariantCulture)).Append(" l S\n");
+            titleY = top - 26;
+        }
+        else
+        {
+            b.Append("0.11 0.24 0.31 rg 28 786 539 32 re f\n");
+            b.Append("0.88 0.69 0.35 rg 28 782 539 4 re f\n");
+            b.Append("1 1 1 rg\n");
+            Text(b, 48, 798, 14, Clean(string.IsNullOrWhiteSpace(office) ? "Quetta Ride" : office));
+        }
         b.Append("0.93 0.95 0.93 rg\n");
-        Text(b, 150, 430, 46, "QUETTA RIDE");
+        Text(b, 150, banner ? 300 : 430, 46, "QUETTA RIDE");
         b.Append("0.09 0.16 0.13 rg\n");
-        Text(b, 40, 760, 16, Clean(title));
-        Text(b, 40, 742, 10, Clean(subtitle));
-        Text(b, 40, 726, 9, Clean((string.IsNullOrWhiteSpace(phone) ? "" : "Tel " + phone + "  ") + site));
-        float y = 700;
+        Text(b, 40, titleY, 16, Clean(title));
+        Text(b, 40, titleY - 18, 10, Clean(subtitle));
+        Text(b, 40, titleY - 34, 9, Clean((string.IsNullOrWhiteSpace(phone) ? "" : "Tel " + phone + "  ") + site));
+        float y = titleY - 54;
         int cols = Math.Max(1, headings.Count);
         float width = 515f / cols;
         b.Append("0.90 0.95 0.91 rg 36 " + (y - 4).ToString("0", CultureInfo.InvariantCulture) + " 523 16 re f\n0.09 0.16 0.13 rg\n");
@@ -86,6 +113,37 @@ public static class LetterPdf
         Text(b, 40, 36, 8, Clean(site));
         Text(b, 470, 36, 8, "Page " + page + " / " + pages);
         return b.ToString();
+    }
+
+    static bool Art()
+    {
+        if (artLooked) return art != null;
+        artLooked = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Backdrop) || !File.Exists(Backdrop)) return false;
+            var bytes = File.ReadAllBytes(Backdrop);
+            if (bytes.Length < 32 || bytes[0] != 0xFF || bytes[1] != 0xD8) return false;
+            for (int i = 2; i < bytes.Length - 9; i++)
+            {
+                if (bytes[i] != 0xFF) continue;
+                byte marker = bytes[i + 1];
+                if (marker is 0xC0 or 0xC1)
+                {
+                    artHeight = (bytes[i + 5] << 8) + bytes[i + 6];
+                    artWidth = (bytes[i + 7] << 8) + bytes[i + 8];
+                    if (artWidth < 1 || artHeight < 1) return false;
+                    art = bytes;
+                    return true;
+                }
+                if (marker is 0xD8 or 0xD9 or 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { i++; continue; }
+                int length = (bytes[i + 2] << 8) + bytes[i + 3];
+                if (length < 2) break;
+                i += 1 + length;
+            }
+        }
+        catch (Exception) { art = null; }
+        return false;
     }
 
     static void Text(StringBuilder b, float x, float y, int size, string text)
@@ -115,14 +173,28 @@ public static class LetterPdf
         Add("<< /Type /Catalog /Pages 2 0 R >>");
         var kids = string.Join(' ', Enumerable.Range(0, pages.Count).Select(i => (3 + i * 2) + " 0 R"));
         Add($"<< /Type /Pages /Count {pages.Count} /Kids [{kids}] >>");
+        int fontId = 3 + pages.Count * 2;
+        int imageId = fontId + 1;
+        bool banner = Art();
         for (int i = 0; i < pages.Count; i++)
         {
             var contentId = 4 + i * 2;
-            Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {contentId} 0 R /Resources << /Font << /F1 {3 + pages.Count * 2} 0 R >> >> >>");
+            var image = banner ? $" /XObject << /Im0 {imageId} 0 R >>" : "";
+            Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {contentId} 0 R /Resources << /Font << /F1 {fontId} 0 R >>{image} >> >>");
             var stream = Encoding.ASCII.GetBytes(pages[i]);
             Add($"<< /Length {stream.Length} >>\nstream\n{pages[i]}endstream");
         }
         Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        if (banner && art != null)
+        {
+            var head = Encoding.ASCII.GetBytes($"<< /Type /XObject /Subtype /Image /Width {artWidth} /Height {artHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {art.Length + 1} >>\nstream\n");
+            var tail = Encoding.ASCII.GetBytes("\nendstream");
+            var blob = new byte[head.Length + art.Length + tail.Length];
+            Buffer.BlockCopy(head, 0, blob, 0, head.Length);
+            Buffer.BlockCopy(art, 0, blob, head.Length, art.Length);
+            Buffer.BlockCopy(tail, 0, blob, head.Length + art.Length, tail.Length);
+            objects.Add(blob);
+        }
         using var doc = new MemoryStream();
         void Write(string s) => doc.Write(Encoding.ASCII.GetBytes(s));
         Write("%PDF-1.4\n");
