@@ -37,7 +37,12 @@ ok=0
 for attempt in 1 2; do
   echo "Loading image from file, attempt $attempt"
   rm -f api.tar
-  if gzip -dc api.tar.gz > api.tar && timeout --signal=KILL 6m docker load --input api.tar; then
+  if command -v timeout >/dev/null 2>&1; then
+    load=(timeout --signal=KILL 6m docker load --input api.tar)
+  else
+    load=(docker load --input api.tar)
+  fi
+  if gzip -dc api.tar.gz > api.tar && "${load[@]}"; then
     ok=1
     break
   fi

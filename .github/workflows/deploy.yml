@@ -92,34 +92,24 @@ jobs:
           else
             cp deploy/vps-known-hosts ~/.ssh/known_hosts
           fi
-          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 "deploy@$VPS_HOST")
+          remote=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=40 "deploy@$VPS_HOST")
           dir="quetta-ride/releases/$GITHUB_SHA"
-          deploy_once() {
-            "${remote[@]}" "umask 077; mkdir -p '$dir'"
-            tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
-            echo "Copying the verified image to the VPS"
-            local_bytes=$(wc -c < "$RUNNER_TEMP/quetta-ride-api.tar.gz")
-            timeout 12m "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
-            remote_bytes=$("${remote[@]}" "wc -c < '$dir/api.tar.gz'")
-            [[ "$local_bytes" == "$remote_bytes" ]] || { echo "Image copy is short ($remote_bytes of $local_bytes)."; return 1; }
-            timeout 12m "${remote[@]}" "timeout --signal=KILL 10m bash '$dir/load-image.sh'"
-            timeout 8m "${remote[@]}" "timeout --signal=KILL 6m bash '$dir/release.sh'"
-            if ! curl -fsS --max-time 10 https://ride.sarpadi.com/health/ready >/dev/null; then
-              "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
-            fi
-            curl -fsS --max-time 15 --retry 5 https://ride.sarpadi.com/health/ready
-            curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; info=json.load(sys.stdin); assert info["development"] is False; print("Configured public contact and transfer options", {"phone":bool(info["supportPhone"]),"WhatsApp":bool(info["supportWhatsApp"]),**{k:bool(v) for k,v in info["paymentChannels"].items()}})'
-            curl -fsS --max-time 15 https://ride.sarpadi.com/admin/login | grep -qi password
-            curl -fsS --max-time 15 https://ride.sarpadi.com/test | grep -F 'Download rider APK' > /dev/null
-          }
-          ok=0
-          for attempt in 1 2; do
-            echo "Deploy attempt $attempt"
-            if deploy_once; then ok=1; break; fi
-            echo "Deploy attempt $attempt did not finish. Trying once more."
-            sleep 15
-          done
-          [[ $ok -eq 1 ]]
+          "${remote[@]}" "umask 077; mkdir -p '$dir'"
+          tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
+          echo "Copying the verified image to the VPS"
+          local_bytes=$(wc -c < "$RUNNER_TEMP/quetta-ride-api.tar.gz")
+          "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          remote_bytes=$("${remote[@]}" "wc -c < '$dir/api.tar.gz'")
+          [[ "$local_bytes" == "$remote_bytes" ]] || { echo "Image copy is short ($remote_bytes of $local_bytes)."; exit 1; }
+          "${remote[@]}" "bash '$dir/load-image.sh'"
+          "${remote[@]}" "bash '$dir/release.sh'"
+          if ! curl -fsS --max-time 10 https://ride.sarpadi.com/health/ready >/dev/null; then
+            "${remote[@]}" "sudo -n bash '$dir/enable-https.sh'"
+          fi
+          curl -fsS --max-time 15 --retry 5 https://ride.sarpadi.com/health/ready
+          curl -fsS --max-time 15 https://ride.sarpadi.com/api/info | python3 -c 'import json,sys; info=json.load(sys.stdin); assert info["development"] is False; print("Configured public contact and transfer options", {"phone":bool(info["supportPhone"]),"WhatsApp":bool(info["supportWhatsApp"]),**{k:bool(v) for k,v in info["paymentChannels"].items()}})'
+          curl -fsS --max-time 15 https://ride.sarpadi.com/admin/login | grep -qi password
+          curl -fsS --max-time 15 https://ride.sarpadi.com/test | grep -F 'Download rider APK' > /dev/null
 
   android:
     needs: verify
@@ -136,12 +126,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
       - name: Install Android workload
-        run: dotnet workload install maui-android
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if dotnet workload install maui-android; then
+              exit 0
+            fi
+            echo "Android workload install failed on attempt $attempt"
+            sleep 20
+          done
+          exit 1
       - name: Include configured Firebase Android clients
         if: matrix.flavor == 'production'
         env:
@@ -176,25 +175,4 @@ jobs:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: bash tools/publish-android.sh
-
-  # The first copy to the server is allowed to fail once. This starts that failed
-  # part again by itself, so nobody has to sit and press Re-run after an hour.
-  recover:
-    needs: [deploy, android]
-    if: >-
-      always() &&
-      github.repository == 'sarpadi300/QuettaRide' &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      github.run_attempt == 1 &&
-      (needs.deploy.result == 'failure' || needs.android.result == 'failure')
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Retry the failed release once
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run rerun "${{ github.run_id }}" --failed --repo "${{ github.repository }}"
 
