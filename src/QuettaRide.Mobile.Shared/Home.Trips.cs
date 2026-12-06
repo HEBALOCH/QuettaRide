@@ -635,7 +635,7 @@ public partial class Home
         api.Clear();
         ClearParcel();
         phone = note = fingerprint = bookingPromo = "";
-        vehicle="Bike";service="Ride";rentalHours=2;nearby=null;ClearParcel();
+        vehicle="Bike";service="Ride";nearby=null;ClearParcel();
         profile = trip = pickup = destination = estimate = null;
         enteredPin = pinTrip = photoKey = null;
         portrait = null;
