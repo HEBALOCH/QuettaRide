@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace QuettaRide;
@@ -132,15 +134,75 @@ public static partial class AdminEndpoints
             $"<form class='fields report-filter' method=get>{filters}{presets}<button class=tone-teal>Run report</button></form>"+Panel(type,kpis+context+DataTable(headings,data)),tools);
     }
     static bool CanSeePerson(HttpContext ctx,string role)=>role switch{"riders"=>StaffAccess.Has(ctx.User,"riders"),"customers"=>StaffAccess.Has(ctx.User,"bookings"),_=>false};
-    static async Task<IResult> PeoplePage(string role,HttpContext ctx,RideDb db,string? q,int? page){
+    static async Task<IResult> PeoplePage(string role,HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page){
         if(!CanSeePerson(ctx,role))return Results.Forbid();
         string filter=q?.Trim()??"",accountRole=role=="riders"?"Partner":"Customer";
         int index=Math.Clamp(page??0,0,10000);
         var people=await db.Set<Account>().Where(a=>a.Role==accountRole&&(filter==""||a.Name.Contains(filter)||a.Phone.Contains(filter))).OrderBy(a=>a.Name).ThenBy(a=>a.Id).Skip(index*30).Take(31).ToListAsync();
-        var links=string.Concat(people.Take(30).Select(a=>$"<p><a href='/admin/people/{role}/{a.Id}'>{E(a.Name)}</a> · {E(a.Phone)}</p>"));
-        return ConsolePage(ctx,role=="riders"?"Rider ranks & profiles":"Customer profiles","Search by name or mobile number.",Panel("Find a profile",Search("Name or mobile",filter,"Search")+links+Pager(index,people.Count>30,filter)));
+        var shown=people.Take(30).ToList();
+        var ids=shown.Select(a=>a.Id).ToArray();
+        var token=Token(ctx,af);
+        string table;
+        if(!riderRole(role))
+        {
+            var completed=await (from t in db.Set<Trip>() join quote in db.Set<Quote>() on t.QuoteId equals quote.Id
+                             where ids.Contains(t.CustomerId) && t.State=="Completed"
+                             select new { t.CustomerId, quote.Fare }).ToListAsync();
+            var trips=completed.GroupBy(x=>x.CustomerId).Select(g=>new { Id=g.Key, Trips=g.Count(), Spend=g.Sum(x=>x.Fare) }).ToList();
+            var ratingRows=await (from rating in db.Set<CustomerRating>() join t in db.Set<Trip>() on rating.TripId equals t.Id
+                             where ids.Contains(t.CustomerId)
+                             select new { t.CustomerId, rating.Stars }).ToListAsync();
+            var stars=ratingRows.GroupBy(x=>x.CustomerId).Select(g=>new { Id=g.Key, Avg=g.Average(x=>(double)x.Stars) }).ToList();
+            var creds=await db.Set<CustomerCredential>().Where(c=>ids.Contains(c.AccountId)).ToDictionaryAsync(c=>c.AccountId);
+            var rows=string.Concat(shown.Select(a=>{
+                var trip=trips.FirstOrDefault(x=>x.Id==a.Id);
+                var star=stars.FirstOrDefault(x=>x.Id==a.Id);
+                int count=trip?.Trips??0; long spend=trip?.Spend??0;
+                creds.TryGetValue(a.Id,out var cred);
+                var tier=CustomerTier(count,spend,star?.Avg);
+                var access=a.Enabled?"false":"true";
+                var accessLabel=a.Enabled?"Suspend":"Activate";
+                return $"<tr><td class=amount>{a.Id.ToString()[..8]}</td><td><a href='/admin/people/customers/{a.Id}'>{E(a.Name)}</a></td><td class=amount>{E(a.Phone)}</td><td>{(cred?.Email==null?"—":"On file")}</td><td>{(cred?.Cnic==null?"—":"On file")}</td><td>{Badge(tier)}</td><td class=amount>{count}</td><td>{Badge(a.Enabled?"Active":"Suspended")}</td><td class=row-actions><a class='pill view' href='/admin/people/customers/{a.Id}'>View</a>"+
+                    Form($"/admin/people/customers/{a.Id}/access",token,Hidden("enabled",access),accessLabel,"row-review")+"</td></tr>";
+            }));
+            table=rows.Length==0?Empty("No customers found","Registered customers appear here."):"<div class=table-scroll><table class=desk-table><thead><tr><th>ID</th><th>Name</th><th>Mobile</th><th>Email</th><th>CNIC</th><th>Rank</th><th>Rides</th><th>Status</th><th>Actions</th></tr></thead><tbody>"+rows+"</tbody></table></div><p class=field-hint>Rank follows completed rides, spend and stars. Gold is the highest, then Silver, then Regular. Suspend blocks sign-in. The account stays so ride history is kept.</p>";
+        }
+        else
+        {
+            var links=string.Concat(shown.Select(a=>$"<tr><td><a href='/admin/people/riders/{a.Id}'>{E(a.Name)}</a></td><td class=amount>{E(a.Phone)}</td><td>{Badge(a.Enabled?"Active":"Suspended")}</td><td><a class='pill view' href='/admin/people/riders/{a.Id}'>View</a></td></tr>"));
+            table=links.Length==0?Empty("No riders found","Registered riders appear here."):"<div class=table-scroll><table class=desk-table><thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th></th></tr></thead><tbody>"+links+"</tbody></table></div>";
+        }
+        return ConsolePage(ctx,role=="riders"?"Rider ranks & profiles":"Customers","Search by name or mobile number. Open a row for the full record.",Panel("Directory",Search("Name or mobile",filter,"Search")+table+Pager(index,people.Count>30,filter)));
     }
-    static async Task<IResult> PersonPage(string role,Guid id,HttpContext ctx,RideDb db,int? page){
+    static bool riderRole(string role)=>role=="riders";
+    static string CustomerTier(int trips,long spend,double? stars) =>
+        trips>=40 || spend>=8_000_000 || (stars>=4.8 && trips>=15) ? "Gold" :
+        trips>=10 || spend>=2_000_000 || (stars>=4.4 && trips>=4) ? "Silver" : "Regular";
+    static async Task<IResult> SetPersonAccess(string role,Guid id,HttpContext ctx,RideDb db)
+    {
+        if(!CanSeePerson(ctx,role)) return Results.Forbid();
+        var person=await db.Set<Account>().FindAsync(id);
+        if(person==null||person.Role!=(role=="riders"?"Partner":"Customer")) throw new RuleError("Account not found.",404);
+        var enabled=(await ctx.Request.ReadFormAsync())["enabled"]=="true";
+        person.Enabled=enabled;
+        Audit(db,ctx.User,enabled?"Activated account":"Suspended account",id.ToString(),role);
+        return Results.Redirect("/admin/people/"+role+"?q="+Uri.EscapeDataString(person.Phone));
+    }
+    static async Task<IResult> ResetCustomerPassword(string role,Guid id,HttpContext ctx,RideDb db)
+    {
+        if(role!="customers"||!CanSeePerson(ctx,role)) return Results.Forbid();
+        var person=await db.Set<Account>().FindAsync(id);
+        if(person is not { Role: "Customer" }) throw new RuleError("Customer not found.",404);
+        var form=await ctx.Request.ReadFormAsync();
+        var next=form["password"].ToString();
+        if(next.Length<8||next.Length>128||next!=form["confirm"].ToString()) throw new RuleError("Use 8 to 128 characters and make both password fields match.",400);
+        var credential=await db.Set<CustomerCredential>().FindAsync(id) ?? throw new RuleError("This customer signs in by SMS, so there is no password to reset.",404);
+        credential.PasswordHash=new PasswordHasher<CustomerCredential>().HashPassword(credential,next);
+        credential.ResetCode=null; credential.ResetUntil=null; credential.ResetAttempts=0;
+        Audit(db,ctx.User,"Reset customer password",id.ToString(),"Set from the admin desk");
+        return Results.Redirect("/admin/people/customers/"+id);
+    }
+    static async Task<IResult> PersonPage(string role,Guid id,HttpContext ctx,IAntiforgery af,RideDb db,int? page){
         if(!CanSeePerson(ctx,role))return Results.Forbid();
         bool rider=role=="riders";
         var person=await db.Set<Account>().FindAsync(id);
@@ -151,6 +213,13 @@ public static partial class AdminEndpoints
         var stars=rider?await (from r in db.Set<Rating>() join t in db.Set<Trip>() on r.TripId equals t.Id where t.RiderId==id select (double?)r.Stars).AverageAsync():
             await (from r in db.Set<CustomerRating>() join t in db.Set<Trip>() on r.TripId equals t.Id where t.CustomerId==id select (double?)r.Stars).AverageAsync();
         var b=new StringBuilder($"<p>{E(person.Phone)} · {count} completed rides · Rating {stars?.ToString("0.0")??"Unrated"}</p>");
+        var token=Token(ctx,af);
+        if(!rider)
+            b.Append(Panel("Account",Badge(person.Enabled?"Active":"Suspended")+
+                Form($"/admin/people/customers/{id}/access",token,Hidden("enabled",person.Enabled?"false":"true"),person.Enabled?"Suspend":"Activate")+
+                Form($"/admin/people/customers/{id}/password",token,Input("password","New password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password")+Input("confirm","Confirm new password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password"),"Reset password")+
+                "<p class=field-hint>Rank is Gold, Silver or Regular from completed rides, spend and stars. Reset password works after the customer has created a password. Suspending keeps the ride history and blocks sign-in.</p>"));
+        else b.Append($"<p><a class='pill edit' href='/admin/rider-files?id={id}'>Edit rider file</a> <a class='pill view' href='/admin/riders?q={Uri.EscapeDataString(person.Name)}'>Open in rider desk</a></p>");
         if(rider){
             var offers=db.Set<Offer>().Where(o=>o.RiderId==id && o.State!="Pending" && o.State!="Cancelled");
             int total=await offers.CountAsync();

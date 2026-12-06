@@ -87,42 +87,99 @@ public static partial class AdminEndpoints
 
     static string Fact(string name,string value) => $"<div><dt>{E(name)}</dt><dd>{E(value)}</dd></div>";
 
-    static async Task<IResult> RidersPage(HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page)
+    static async Task<IResult> RidersPage(HttpContext ctx,IAntiforgery af,RideDb db,string? q,int? page,string? status,string? vehicle)
     {
         if(!StaffAccess.Has(ctx.User,"riders")) return Results.Forbid();
         var index=Math.Clamp(page??0,0,10000);
         var query=q?.Trim()??"";
+        status = status is "Pending" or "Approved" or "Rejected" or "Suspended" ? status : "";
+        vehicle = vehicle != null && ServicePricing.Vehicles.Contains(vehicle) ? vehicle : "";
         var riders=await (from r in db.Set<Rider>() join a in db.Set<Account>() on r.AccountId equals a.Id
-                          where query==""||a.Name.Contains(query)||r.Plate.Contains(query)
-                          orderby a.Name,r.AccountId select new{r,a.Name}).Skip(index*30).Take(31).ToListAsync();
+                          where (query==""||a.Name.Contains(query)||r.Plate.Contains(query)||a.Phone.Contains(query))
+                             && (status==""||r.Review==status) && (vehicle==""||r.VehicleType==vehicle)
+                          orderby a.Name,r.AccountId select new{r,a.Name,a.Phone,a.Enabled}).Skip(index*30).Take(31).ToListAsync();
         var token=Token(ctx,af);
-        var body=new StringBuilder(Panel("Find a rider",Search("Name or plate",query,"Rider name or registration")));
-        body.Append(Panel("Add a rider",Form("/admin/riders/add",token,
+        var files=SiteDesk.Riders();
+        var export=$"/admin/riders.pdf?q={Uri.EscapeDataString(query)}&status={Uri.EscapeDataString(status)}&vehicle={Uri.EscapeDataString(vehicle)}";
+        var vehicleOptions="<option value=''>Service type</option>"+string.Concat(ServicePricing.Vehicles.Select(v=>$"<option value='{E(v)}'{(vehicle==v?" selected":"")}>{E(CategoryLabel(v))}</option>"));
+        var statusOptions="<option value=''>Status</option>"+string.Concat(new[]{"Pending","Approved","Rejected","Suspended"}.Select(s=>$"<option{(status==s?" selected":"")}>{E(s)}</option>"));
+        var body=new StringBuilder(await DeskStats(ctx,db));
+        body.Append($"<div class=desk-tools><form class=search method=get><label>Search<span>{Icon("search")}<input type=search name=q value='{E(query)}' placeholder='Name, mobile or plate'></span></label><label>Service<select name=vehicle>{vehicleOptions}</select></label><label>Status<select name=status>{statusOptions}</select></label><button type=submit>Filter</button></form><a class='action tone-teal' href='{export}'>{Icon("download")}Export PDF</a></div>");
+        body.Append("<details class=add-box><summary>Add new rider</summary>"+Form("/admin/riders/add",token,
             Input("name","Rider name",attributes:"required maxlength=80")+Input("phone","Mobile number","tel",attributes:"required placeholder='03XX XXXXXXX'")+
             Select("vehicle","Vehicle",ServicePricing.Vehicles)+Input("plate","Vehicle registration",attributes:"required maxlength=24"),"Add rider")+
-            "<p class=muted>The rider can sign in by SMS and submit documents for approval.</p>"));
+            "<p class=muted>The rider can sign in by SMS and submit documents for approval. Father name, CNIC and licence dates stay optional until you ask for them.</p></details>");
         var riderIds = riders.Take(30).Select(row => row.r.AccountId).ToArray();
         var training = (await db.Set<TrainingCompletion>().Where(row => riderIds.Contains(row.RiderId))
             .OrderByDescending(row => row.Version).ToListAsync()).ToLookup(row => row.RiderId);
+        var rows=new StringBuilder();
         foreach(var x in riders.Take(30))
         {
-            var docs=await db.Set<Document>().Where(d=>d.RiderId==x.r.AccountId).OrderByDescending(d=>d.Created).ToListAsync();
-            var pos=await db.Set<Position>().SingleOrDefaultAsync(p=>p.RiderId==x.r.AccountId);
-            body.Append($"<article class=panel><div class=record-heading><h2>{E(x.Name)}</h2>{Badge(x.r.Review)}</div><dl class=facts>");
-            body.Append(Fact("Vehicle",x.r.VehicleType)+Fact("Registration",string.IsNullOrEmpty(x.r.Plate)?"Not provided":x.r.Plate)+Fact("Availability",x.r.Online?"Online":"Offline")+Fact("Last GPS (Quetta time)",pos==null?"Unavailable":Time(pos.Observed)));
-            body.Append(Fact("Partner training", PartnerTraining.Review(training[x.r.AccountId].FirstOrDefault())) + "</dl>");
-            if(docs.Count>0) body.Append("<ul class=documents>"+string.Concat(docs.Take(12).Select(d=>$"<li><a href='/admin/doc/{d.Id}'>{E(d.Kind)} <small>{E(d.Status)}</small></a></li>"))+"</ul>");
-            else body.Append("<p class=muted>No documents submitted.</p>");
+            files.TryGetValue(x.r.AccountId.ToString(), out var file);
+            file ??= new RiderFile();
+            var docs=await db.Set<Document>().Where(d=>d.RiderId==x.r.AccountId && d.Status!="Replaced").OrderByDescending(d=>d.Created).ToListAsync();
             var missing = MissingApprovalItems(x.r, docs);
-            if (missing.Count > 0)
-                body.Append($"<p class=notice>Required for approval: {E(string.Join(", ", missing))}. Update registration and submit missing documents in the rider app.</p>");
-            var decision = "<label>Review decision<select name=decision required><option value='' selected disabled>Choose a decision</option>" +
+            var decision = "<label class=sr-only>Review decision<select name=decision required><option value='' selected disabled>Choose</option>" +
                 (missing.Count == 0 ? "<option>Approve</option>" : "<option disabled>Approve (requirements pending)</option>") +
                 "<option>Reject</option><option>Suspend</option></select></label>";
-            body.Append(Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+Input("reason","Review reason",attributes:"required maxlength=240"),"Save review")+"</article>");
+            var services = VehiclePill(x.r.VehicleType) + (file.AlsoDelivery ? "<span class='svc delivery'>Delivery</span>" : "");
+            var docsHtml = docs.Count==0 ? "" : "<div class=doc-links>"+string.Concat(docs.DistinctBy(d=>d.Kind).Take(6).Select(d=>$"<a href='/admin/doc/{d.Id}'>{E(d.Kind)}</a>"))+"</div>";
+            var warn = missing.Count==0 ? "" : $"<p class=mini-warn>{E(string.Join(", ", missing))}</p>";
+            rows.Append($"<tr><td>{E(x.Name)}{docsHtml}</td><td>{E(Blank(file.FatherName))}</td><td class=amount>{E(x.Phone)}</td><td class=amount>{E(ShowCnic(file.Cnic))}</td><td class=amount>{E(string.IsNullOrEmpty(x.r.Plate)?"—":x.r.Plate)}</td><td>{LicenceCell(file.LicenceTo)}</td><td class=pills>{services}</td><td>{E(PartnerTraining.Review(training[x.r.AccountId].FirstOrDefault()))}</td><td>{Badge(x.r.Review)}{(x.Enabled?"":" <span class='badge red'>Blocked</span>")}</td><td class=row-actions><a class='pill view' href='/admin/people/riders/{x.r.AccountId}'>View</a><a class='pill edit' href='/admin/rider-files?id={x.r.AccountId}'>Edit</a>"+
+                Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+"<label class=sr-only>Reason<input name=reason required maxlength=240 placeholder=Reason></label>","Save","row-review")+warn+"</td></tr>");
         }
-        if(riders.Count==0) body.Append(Empty("No riders found",query==""?"Registered riders appear here.":"Try a different name or plate."));
-        return ConsolePage(ctx,"Rider review","Review rider documents, registration and eligibility.",body+Pager(index,riders.Count>30,query));
+        if(rows.Length>0)
+            body.Append("<div class=table-scroll><table class=desk-table><thead><tr><th>Rider</th><th>Father name</th><th>Mobile</th><th>CNIC</th><th>Vehicle reg.</th><th>Licence expiry</th><th>Service</th><th>Training</th><th>Status</th><th>Actions</th></tr></thead><tbody>"+rows+"</tbody></table></div>");
+        else body.Append(Empty("No riders found",query==""?"Registered riders appear here.":"Try a different name, mobile number or plate."));
+        return ConsolePage(ctx,"Rider management","Approve, suspend or open a rider. The PDF uses the filters on this page.",body+Pager(index,riders.Count>30,query,(status==""?"":"&status="+E(status))+(vehicle==""?"":"&vehicle="+E(Uri.EscapeDataString(vehicle)))),
+            "");
+    }
+
+    static async Task<IResult> RidersPdf(HttpContext ctx,RideDb db,string? q,string? status,string? vehicle)
+    {
+        if(!StaffAccess.Has(ctx.User,"riders")) return Results.Forbid();
+        var query=q?.Trim()??"";
+        status = status is "Pending" or "Approved" or "Rejected" or "Suspended" ? status : "";
+        vehicle = vehicle != null && ServicePricing.Vehicles.Contains(vehicle) ? vehicle : "";
+        var riders=await (from r in db.Set<Rider>() join a in db.Set<Account>() on r.AccountId equals a.Id
+                          where (query==""||a.Name.Contains(query)||r.Plate.Contains(query)||a.Phone.Contains(query))
+                             && (status==""||r.Review==status) && (vehicle==""||r.VehicleType==vehicle)
+                          orderby a.Name,r.AccountId select new{r,a.Name,a.Phone}).Take(500).ToListAsync();
+        var files=SiteDesk.Riders();
+        var book=SiteDesk.Load();
+        var rows=riders.Select(x=>{
+            files.TryGetValue(x.r.AccountId.ToString(), out var file);
+            file ??= new RiderFile();
+            return new[]{x.Name,x.Phone,Blank(file.FatherName),ShowCnic(file.Cnic),string.IsNullOrEmpty(x.r.Plate)?"—":x.r.Plate,CategoryLabel(x.r.VehicleType)+(file.AlsoDelivery?" + Delivery":""),string.IsNullOrEmpty(file.LicenceTo)?"—":file.LicenceTo,x.r.Review};
+        }).ToList();
+        var phone=string.Join(" | ",new[]{book.Phone,book.Toll}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+        var when=DateTime.UtcNow.AddHours(5).ToString("yyyy-MM-dd HH:mm")+" PKT";
+        var pdf=LetterPdf.Build("Rider management",book.Office+" · "+when,["Name","Mobile","Father","CNIC","Reg.","Service","Licence","Status"],rows,book.Office,phone,"Generated by Quetta Ride Admin");
+        return Results.File(pdf,"application/pdf","quetta-ride-riders.pdf");
+    }
+
+    static string Blank(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
+    static string ShowCnic(string value)
+    {
+        var digits=new string((value??"").Where(char.IsDigit).ToArray());
+        return digits.Length==13 ? digits[..5]+"-"+digits[5..12]+"-"+digits[12] : Blank(value);
+    }
+    static string VehiclePill(string type)
+    {
+        var tone = type switch { "Bike"=>"bike", "Rickshaw"=>"rick", "Cargo"=>"cargo", "Car" or "CarBusiness"=>"car", _=>"other" };
+        return $"<span class='svc {tone}'>{E(CategoryLabel(type))}</span>";
+    }
+    static string LicenceCell(string expiry)
+    {
+        if(string.IsNullOrWhiteSpace(expiry)) return "—";
+        var note="";
+        if(DateTime.TryParse(expiry,out var date))
+        {
+            var today=DateTime.UtcNow.AddHours(5).Date;
+            if(date.Date<today) note=" <span class='badge red'>Expired</span>";
+            else if(date.Date<today.AddDays(30)) note=" <span class='badge gold'>Near expiry</span>";
+        }
+        return E(expiry)+note;
     }
 
     static List<string> MissingApprovalItems(Rider rider, IEnumerable<Document> documents)

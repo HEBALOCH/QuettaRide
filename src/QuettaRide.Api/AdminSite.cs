@@ -41,6 +41,7 @@ public static class SiteDesk
 {
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public static string Folder { get; set; } = "";
+    public static string MediaFolder { get; set; } = "";
     static bool enforce;
     static DateTime stamp = DateTime.MinValue;
 
@@ -168,6 +169,7 @@ public static class SiteDesk
 
 public sealed class RiderFile
 {
+    public string Cnic { get; set; } = "";
     public string FatherName { get; set; } = "";
     public string Address { get; set; } = "";
     public string Phone2 { get; set; } = "";
@@ -189,6 +191,7 @@ public static partial class AdminEndpoints
     {
         admin.MapGet("/site", SiteEditor);
         admin.MapPost("/site", (Delegate)SaveSite);
+        admin.MapPost("/site/image", (Delegate)SaveSiteImage);
         admin.MapGet("/rider-files", RiderFiles);
         admin.MapPost("/rider-files", SaveRiderFile);
         admin.MapGet("/rider-files/{id}/agreement", RiderAgreement);
@@ -202,12 +205,43 @@ public static partial class AdminEndpoints
         if (!StaffAccess.Has(ctx.User, "settings")) return Results.Forbid();
         var book = SiteDesk.Load();
         var page = book.Pages.FirstOrDefault(p => p.Slug == slug) ?? book.Pages.FirstOrDefault() ?? new SitePage { Slug = "home", Title = "Home", Home = true };
-        var links = string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'>{E(p.Title)}</a> "));
+        var pageList = string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}</a>"));
         var parents = string.Concat(book.Pages.Where(p => p.Slug != page.Slug).Select(p => $"<option value='{E(p.Slug)}'{(page.Parent==p.Slug?" selected":"")}>{E(p.Title)}</option>"));
         var fields = Optional("slug", "Page address", page.Slug) + Optional("title", "Title", page.Title) +
             $"<label>Menu parent<select name=parent><option value=''{(page.Parent.Length==0?" selected":"")}>Top of the menu</option>{parents}</select></label>" +
-            "<label>Page text<textarea class=rich name=body rows=16>" + E(page.Body) + "</textarea></label>" +
+            "<label class=composer>Page<textarea class=rich name=body>" + E(page.Body) + "</textarea></label>" +
             Check("menu", "Show in the public menu", page.OnMenu) + Check("home", "Use as the public home page", page.Home);
+        var editor = """
+            <script src="https://cdn.jsdelivr.net/npm/tinymce@7.6.1/tinymce.min.js" referrerpolicy="origin"></script>
+            <script>
+            addEventListener('DOMContentLoaded',()=>{
+              if(!window.tinymce) return;
+              const token=document.querySelector('form.composer-form [name=__RequestVerificationToken]');
+              tinymce.init({
+                selector:'textarea.rich',
+                height:'72vh',
+                license_key:'gpl',
+                menubar:'file edit view insert format tools table',
+                plugins:'advlist autolink lists link image media table code fullscreen preview searchreplace visualblocks wordcount autoresize',
+                toolbar:'undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | forecolor backcolor | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | link image media table | removeformat code fullscreen',
+                font_family_formats:'Inter=Inter,sans-serif; Arial=arial,helvetica,sans-serif; Georgia=georgia,serif; Times=times new roman,times,serif; Courier=courier new,courier,monospace',
+                font_size_formats:'12px 13px 14px 16px 18px 20px 24px 28px 32px 40px',
+                promotion:false,
+                branding:false,
+                image_title:true,
+                automatic_uploads:true,
+                images_upload_handler:(blobInfo)=>new Promise((resolve,reject)=>{
+                  const data=new FormData();
+                  data.append('file',blobInfo.blob(),blobInfo.filename());
+                  if(token) data.append('__RequestVerificationToken',token.value);
+                  fetch('/admin/site/image',{method:'POST',body:data,credentials:'same-origin'})
+                    .then(async r=>{const j=await r.json().catch(()=>({})); if(!r.ok||!j.location) throw new Error(j.error||'Upload failed'); resolve(j.location);})
+                    .catch(e=>reject(e.message||'Upload failed'));
+                })
+              });
+            });
+            </script>
+            """;
         string Slide(int n)
         {
             var slide = n <= book.Slides.Count ? book.Slides[n - 1] : new SiteSlide();
@@ -221,10 +255,27 @@ public static partial class AdminEndpoints
             "<label>Footer<textarea name=footer rows=4>" + E(book.Footer) + "</textarea></label>" +
             Check("enforce", "Block rides outside the marked service area. Leave this off while you are on trial.", book.EnforceAreas) +
             Slide(1) + Slide(2) + Slide(3);
-        var editor = "<script src='https://cdn.jsdelivr.net/npm/tinymce@7.6.1/tinymce.min.js' referrerpolicy='origin'></script><script>addEventListener('DOMContentLoaded',()=>{if(window.tinymce)tinymce.init({selector:'textarea.rich',height:380,menubar:'edit view insert format',plugins:'lists link table code autoresize',toolbar:'undo redo | blocks | bold italic underline | bullist numlist | link table | code',promotion:false,branding:false});});</script>";
-        return ConsolePage(ctx, "Public pages", "The public site is the home address. Staff still sign in at /admin.",
-            Panel("Pages", links + "<p class=field-hint>Words are edited with a full editor. A parent page becomes a dropdown in the public menu.</p>" + Form("/admin/site", Token(ctx, af), fields, "Save page") + editor) +
-            Panel("Letterhead, header and slider", Form("/admin/site", Token(ctx, af), Hidden("letter", "1") + letter, "Save letterhead")));
+        return ConsolePage(ctx, "Public pages", "Write the public site here. The box supports headings, fonts, sizes, colours, lists, links, tables and images.",
+            "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div>" +
+            Form("/admin/site", Token(ctx, af), fields, "Save page", "composer-form") + editor +
+            "</div></div><details class=add-box><summary>Letterhead, header and slider</summary>" +
+            Form("/admin/site", Token(ctx, af), Hidden("letter", "1") + letter, "Save letterhead") + "</details>");
+    }
+
+    static async Task<IResult> SaveSiteImage(HttpContext ctx)
+    {
+        if (!StaffAccess.Has(ctx.User, "settings")) return Results.Json(new { error = "Not allowed." }, statusCode: 403);
+        if (string.IsNullOrEmpty(SiteDesk.MediaFolder)) return Results.Json(new { error = "Image storage is not ready." }, statusCode: 500);
+        var form = await ctx.Request.ReadFormAsync();
+        var file = form.Files.GetFile("file");
+        if (file == null || file.Length is 0 or > 2_000_000) return Results.Json(new { error = "Use an image under 2 MB." }, statusCode: 400);
+        var ext = file.ContentType switch { "image/jpeg" => ".jpg", "image/png" => ".png", "image/webp" => ".webp", "image/gif" => ".gif", _ => "" };
+        if (ext.Length == 0) return Results.Json(new { error = "Use a JPEG, PNG, WebP or GIF." }, statusCode: 400);
+        Directory.CreateDirectory(SiteDesk.MediaFolder);
+        var name = Guid.NewGuid().ToString("N") + ext;
+        await using (var stream = File.Create(Path.Combine(SiteDesk.MediaFolder, name)))
+            await file.CopyToAsync(stream);
+        return Results.Json(new { location = "/site-media/" + name });
     }
 
     static async Task<IResult> SaveSite(HttpContext ctx)
@@ -285,7 +336,7 @@ public static partial class AdminEndpoints
             file ??= new RiderFile();
             var service = string.Concat(new (string, string)[] { ("", "Not set yet"), ("Bike", "Bike"), ("Rickshaw", "Rickshaw"), ("Car", "Car-Eco"), ("CarBusiness", "Car-AC"), ("Cargo", "Cargo") }
                 .Select(o => $"<option value='{o.Item1}'{(file.Service==o.Item1?" selected":"")}>{o.Item2}</option>"));
-            var fields = Hidden("id", riderId) + Optional("father", "Father name", file.FatherName) + Optional("address", "Address", file.Address) +
+            var fields = Hidden("id", riderId) + Optional("father", "Father name", file.FatherName) + Optional("cnic", "CNIC (13 digits)", file.Cnic) + Optional("address", "Address", file.Address) +
                 Optional("phone2", "Second phone", file.Phone2) + Select("phone2kind", "Second number is for", ["Same", "Call", "WhatsApp"], string.IsNullOrEmpty(file.Phone2Kind) ? "Same" : file.Phone2Kind) +
                 $"<label>Type of service<select name=service>{service}</select></label>" +
                 Optional("licence", "Licence number", file.Licence) +
@@ -309,7 +360,7 @@ public static partial class AdminEndpoints
         var files = SiteDesk.Riders();
         files[id.ToString()] = new RiderFile
         {
-            FatherName = form["father"].ToString().Trim(), Address = form["address"].ToString().Trim(), Phone2 = form["phone2"].ToString().Trim(),
+            FatherName = form["father"].ToString().Trim(), Cnic = form["cnic"].ToString().Trim(), Address = form["address"].ToString().Trim(), Phone2 = form["phone2"].ToString().Trim(),
             Phone2Kind = form["phone2kind"].ToString().Trim(), Service = form["service"].ToString().Trim(),
             Licence = form["licence"].ToString().Trim(), LicenceFrom = form["from"].ToString().Trim(), LicenceTo = form["to"].ToString().Trim(),
             LicenceBy = form["by"].ToString().Trim(), Home = form["home"].ToString().Trim(), SignedName = form["signed"].ToString().Trim(),
