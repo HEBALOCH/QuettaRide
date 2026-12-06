@@ -23,7 +23,14 @@ public partial class Home
     void TintBar(string hex)
     {
 #if ANDROID
-        try { Platform.CurrentActivity?.Window?.SetStatusBarColor(Android.Graphics.Color.ParseColor(hex)); }
+        try
+        {
+            var window = Platform.CurrentActivity?.Window;
+            if (window == null || OperatingSystem.IsAndroidVersionAtLeast(35)) return;
+#pragma warning disable CA1422
+            window.SetStatusBarColor(Android.Graphics.Color.ParseColor(hex));
+#pragma warning restore CA1422
+        }
         catch (Exception) { }
 #endif
     }

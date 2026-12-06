@@ -5,8 +5,8 @@ namespace QuettaRide.Mobile;
 public partial class Home
 {
     bool otherPassenger;
-    string passengerName="",passengerPhone="",chosenPayment="Cash",fromDraft="",toDraft="";
-    void ClearPassenger(){otherPassenger=false;passengerName=passengerPhone=fromDraft=toDraft="";chosenPayment="Cash";}
+    string passengerName="",passengerPhone="",chosenPayment="Cash";
+    void ClearPassenger(){otherPassenger=false;passengerName=passengerPhone="";chosenPayment="Cash";}
     string PaymentLabel(string value)=>value switch {"Wallet"=>L("Ride wallet","والیٹ"),"Bank"=>L("Bank transfer","بینک ٹرانسفر"),"Cash"=>L("Cash","نقد"),_=>value};
     string PaymentInstructions(string method)=>info["paymentChannels"].Str(method switch{"JazzCash"=>"jazzCash","Easypaisa"=>"easypaisa","Bank"=>"bank",_=>""});
 

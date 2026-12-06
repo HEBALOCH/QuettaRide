@@ -40,6 +40,14 @@ for app in Customer Partner; do
     label=$app
     [[ "$app" != Partner ]] || label=Rider
     source="src/QuettaRide.$app/bin/Release/net10.0-android/pk.quettaride.${app,,}${id_suffix}.apk"
+    if [[ ! -f "$source" ]]; then
+        source=$(find "src/QuettaRide.$app/bin/Release" -type f -name "pk.quettaride.${app,,}${id_suffix}*.apk" ! -name '*Signed*' | head -1 || true)
+    fi
+    if [[ ! -f "${source:-}" ]]; then
+        echo "::error::Could not find the built $app package."
+        find "src/QuettaRide.$app/bin" -name '*.apk' -print || true
+        exit 1
+    fi
     out="$packages/QuettaRide-$label$file_suffix.apk"
     "$build_tools/zipalign" -P 16 -f 4 "$source" "$private/aligned.apk"
     "$build_tools/apksigner" sign --ks "$identity/release.p12" --ks-key-alias quettaride \
@@ -52,8 +60,16 @@ for app in Customer Partner; do
 done
 (cd "$packages" && sha256sum QuettaRide-*.apk > SHA256SUMS)
 # The API reads only the two named APKs. The underlying Docker volume survives deployment.
-release="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-tar -C "$packages" -cf - "QuettaRide-Customer$file_suffix.apk" "QuettaRide-Rider$file_suffix.apk" SHA256SUMS | "${remote[@]}" "set -eu; c=\$(docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=api); test -n \"\$c\"; docker exec -i \"\$c\" sh -eu -c 'umask 077; mkdir -p /var/lib/quetta-ride/$release_dir; cd /var/lib/quetta-ride/$release_dir; mkdir $release; cd $release; tar -xf -; sha256sum -c SHA256SUMS; cd ..; ln -s $release next-$release; mv -Tf next-$release current'; touch ~/quetta-ride/android-signing/published"
+release="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${APK_FLAVOR:-production}"
+echo "Clearing unused images so the apps can be saved"
+timeout 4m "${remote[@]}" 'docker image prune -af >/dev/null 2>&1 || true; df -h /' || true
+cid=$("${remote[@]}" "docker ps -q --filter label=com.docker.compose.project=quettaride --filter label=com.docker.compose.service=api | head -1")
+if [[ -z "$cid" ]]; then
+    echo "::error::The API container is not running, so the apps cannot be published."
+    "${remote[@]}" "docker ps -a" || true
+    exit 1
+fi
+tar -C "$packages" -cf - "QuettaRide-Customer$file_suffix.apk" "QuettaRide-Rider$file_suffix.apk" SHA256SUMS | "${remote[@]}" "set -eu; docker exec -i '$cid' sh -eu -c 'umask 077; mkdir -p /var/lib/quetta-ride/$release_dir; cd /var/lib/quetta-ride/$release_dir; mkdir $release; cd $release; tar -xf -; sha256sum -c SHA256SUMS; cd ..; ln -s $release next-$release; mv -Tf next-$release current'; touch ~/quetta-ride/android-signing/published"
 # The backend deployment may still be rolling out the public routes on the first run.
 for apk in "QuettaRide-Customer$file_suffix.apk" "QuettaRide-Rider$file_suffix.apk"; do
     url="https://ride.sarpadi.com/downloads/$apk"

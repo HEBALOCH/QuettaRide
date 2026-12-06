@@ -5,7 +5,6 @@ namespace QuettaRide.Mobile;
 public partial class Home
 {
     string vehicle = "Bike", service = "Ride";
-    int rentalHours = 2;
     int? nearby;
     JsonArray? nearbyZones;
 
