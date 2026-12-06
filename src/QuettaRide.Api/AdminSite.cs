@@ -33,6 +33,7 @@ public sealed class SitePage
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
     public string Parent { get; set; } = "";
+    public string Place { get; set; } = "";
     public bool OnMenu { get; set; } = true;
     public bool Home { get; set; }
 }
@@ -110,49 +111,85 @@ public static class SiteDesk
         var page = string.IsNullOrEmpty(slug) ? book.Pages.FirstOrDefault(p => p.Home) ?? book.Pages.FirstOrDefault() : book.Pages.FirstOrDefault(p => p.Slug == slug);
         if (page == null) return Results.NotFound("That page is not published.");
         var menu = Menu(book);
-        var slides = string.Concat(book.Slides.Where(s => s.Image.StartsWith("https://", StringComparison.OrdinalIgnoreCase)).Select(s =>
-            $"<figure><img src='{System.Net.WebUtility.HtmlEncode(s.Image)}' alt='{System.Net.WebUtility.HtmlEncode(s.Title)}'><figcaption><strong>{System.Net.WebUtility.HtmlEncode(s.Title)}</strong><span>{System.Net.WebUtility.HtmlEncode(s.Caption)}</span></figcaption></figure>"));
-        var slider = slides.Length == 0 ? "" : $"<section class=slider>{slides}</section>";
-        var map = string.IsNullOrWhiteSpace(book.MapUrl) ? "" : $"<p><a href='{System.Net.WebUtility.HtmlEncode(book.MapUrl)}'>Office map</a></p>";
+        var footerLinks = string.Concat(book.Pages.Where(p => p.OnMenu && p.Place == "footer").Select(p =>
+            $"<a href='{(p.Home ? "/" : "/p/" + Uri.EscapeDataString(p.Slug))}'>{System.Net.WebUtility.HtmlEncode(p.Title)}</a>"));
+        var phone = string.Join(" | ", new[] { book.Phone, book.Toll }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var call = string.IsNullOrWhiteSpace(book.Phone) ? "" : $"<a class=call href='tel:{System.Net.WebUtility.HtmlEncode(book.Phone)}'>Call office: {System.Net.WebUtility.HtmlEncode(book.Phone)}</a>";
+        var intro = System.Net.WebUtility.HtmlEncode(Plain(page.Body));
+        if (intro.Length == 0) intro = System.Net.WebUtility.HtmlEncode(book.Header);
+        var homeBand = page.Home ? $$"""
+            <section class=services>
+              <a class=svc href='/downloads/QuettaRide-Customer.apk'><span class=bike></span><b>Bike</b><small>fast rides and parcels</small></a>
+              <a class=svc href='/downloads/QuettaRide-Customer.apk'><span class=rick></span><b>Rickshaw</b><small>city travel and delivery</small></a>
+              <a class=svc href='/downloads/QuettaRide-Customer.apk'><span class=car></span><b>Car</b><small>comfortable rides</small></a>
+              <a class=svc href='/downloads/QuettaRide-Customer.apk'><span class=van></span><b>Cargo van</b><small>heavy goods</small></a>
+            </section>
+            <section class=steps>
+              <span><i>1</i> Choose ride or delivery</span>
+              <span><i>2</i> Track live in Quetta</span>
+              <span><i>3</i> Safe arrival and easy pay</span>
+            </section>
+            """ : $"<article class=page>{page.Body}</article>";
         var html = $$"""
             <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
             <title>{{System.Net.WebUtility.HtmlEncode(page.Title)}} · Quetta Ride</title>
             <style>
-            body { margin:0; font:16px/1.55 "Segoe UI",sans-serif; color:#1c2b33; background:#e7eef2 url('/quetta-day.jpg') center 30% / cover no-repeat fixed; }
-            .hero { min-height:220px; }
-            header { display:flex; justify-content:flex-end; gap:.8rem; align-items:center; flex-wrap:wrap; padding:.85rem 5vw; }
-            header a, header summary { color:#1d3c4f; text-decoration:none; font-weight:650; background:rgba(255,255,255,.82); border-radius:999px; padding:.35rem .8rem; }
-            nav { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }
-            .drop { position:relative; }
-            .drop summary { cursor:pointer; list-style:none; }
-            .drop summary::-webkit-details-marker { display:none; }
-            .drop a { display:block; margin-top:.3rem; color:#1d3c4f; background:#fff; }
-            .banner { padding:.2rem 5vw 1rem; color:#1d3c4f; font-size:.95rem; }
-            .slider { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.7rem; width:min(980px,92vw); margin:0 auto; }
-            .slider figure { margin:0; background:#fff; border-radius:1rem; overflow:hidden; box-shadow:0 8px 24px #1d3c4f22; }
-            .slider img { display:block; width:100%; height:160px; object-fit:cover; background:#d5e0e6; }
-            .slider figcaption { display:grid; gap:.15rem; padding:.7rem .85rem .9rem; }
-            main { width:min(820px,90vw); margin:0 auto 2rem; background:rgba(255,255,255,.92); border:1px solid #d5e2ea; border-top:4px solid #e0b15a; border-radius:1.2rem; padding:1.5rem 1.3rem; }
-            footer { padding:1.2rem 5vw 2.2rem; color:#3d5160; font-size:.9rem; }
-            footer a { color:#1d3c4f; }
-            .apps { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.8rem; }
-            .apps a { background:#12345c; color:#fff; text-decoration:none; border-radius:999px; padding:.45rem .9rem; font-weight:700; }
+            body{margin:0;font:15px/1.45 system-ui,sans-serif;color:#17324a;background:#d7e4ef url('/quetta-day.jpg') center 42%/cover no-repeat fixed}
+            .bar{display:flex;gap:.6rem;align-items:center;width:min(1100px,94vw);margin:.7rem auto;background:rgba(255,255,255,.92);border-radius:1rem;padding:.45rem .7rem;box-shadow:0 8px 24px #12345c22}
+            .logo{width:42px;height:34px;background:url('/ops-mark.svg') center/contain no-repeat;flex:none}
+            nav{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+            nav a,nav summary{color:#1d3c4f;text-decoration:none;font-weight:650;background:#fff;border:1px solid #e6eef3;border-radius:999px;padding:.32rem .75rem}
+            .drop{position:relative}.drop summary{cursor:pointer;list-style:none}.drop summary::-webkit-details-marker{display:none}
+            .drop a{display:block;margin-top:.25rem}
+            .lang{margin-left:auto;background:none;border:0;font-weight:700;color:#1d3c4f;cursor:pointer}
+            .hero{width:min(920px,92vw);margin:1.2rem auto 0;background:rgba(255,255,255,.9);border-radius:1.1rem;border-top:5px solid #1f8a4d;box-shadow:0 12px 30px #12345c24;padding:1.3rem 1.2rem 1.1rem;text-align:center}
+            .hero:before{content:'';display:block;height:5px;margin:-1.3rem -1.2rem 1rem;border-radius:1.1rem 1.1rem 0 0;background:linear-gradient(90deg,#1f8a4d 50%,#d4a24a 50%)}
+            h1{margin:.2rem 0;font-size:1.7rem}
+            .hero p{margin:.3rem 0 1rem;color:#3d5160}
+            .actions{display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap}
+            .actions a{color:#fff;text-decoration:none;border-radius:999px;padding:.55rem 1rem;font-weight:750}
+            .get{background:#1f8a4d}.call{background:#2457c5}
+            .services{width:min(980px,94vw);margin:1rem auto;display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem}
+            .svc{background:rgba(255,255,255,.92);border-radius:1rem;text-align:center;text-decoration:none;color:#17324a;padding:.8rem .4rem;box-shadow:0 8px 18px #12345c18}
+            .svc b{display:block}.svc small{color:#5c7080}
+            .svc span{display:block;height:54px;margin:0 auto .2rem;background:center/contain no-repeat}
+            .bike{background-image:url('/vehicle-bike.svg')}.rick{background-image:url('/vehicle-rick.svg')}.car{background-image:url('/vehicle-car.svg')}.van{background-image:url('/vehicle-van.svg')}
+            .steps{width:min(980px,94vw);margin:0 auto 1rem;display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap}
+            .steps span{background:rgba(255,255,255,.9);border-radius:999px;padding:.45rem .8rem;font-weight:700}
+            .steps i{display:inline-grid;place-items:center;width:1.4rem;height:1.4rem;border-radius:50%;background:#1f8a4d;color:#fff;font-style:normal;margin-right:.3rem}
+            article.page{width:min(820px,92vw);margin:1rem auto;background:rgba(255,255,255,.94);border-radius:1rem;padding:1.1rem 1.2rem}
+            footer{background:#14724a;color:#fff;padding:.8rem 5vw;display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:center}
+            footer a{color:#fff}
+            .apps{display:flex;gap:.7rem}
+            @media(max-width:800px){
+            .services{grid-template-columns:1fr 1fr}
+            h1{font-size:1.25rem}
+            }
             </style>
-            <div class=hero><header><nav>{{menu}}</nav></header></div>
-            <div class=banner>{{System.Net.WebUtility.HtmlEncode(book.Header)}}</div>
-            {{slider}}
-            <main><h1>{{System.Net.WebUtility.HtmlEncode(page.Title)}}</h1>{{page.Body}}</main>
-            <footer>{{System.Net.WebUtility.HtmlEncode(book.Office)}} · {{System.Net.WebUtility.HtmlEncode(book.Phone)}} {{System.Net.WebUtility.HtmlEncode(book.Toll)}}{{map}}
-            {{book.Footer}}
-            <p class=apps><a href='/downloads/QuettaRide-Customer.apk'>Customer app</a><a href='/downloads/QuettaRide-Rider.apk'>Rider app</a><a href='/admin'>Staff desk</a></p></footer>
+            <header class=bar><a class=logo href='/' aria-label='Quetta Ride'></a><nav>{{menu}}</nav>
+            <button class=lang type=button onclick="document.documentElement.lang=document.documentElement.lang=='ur'?'en':'ur';document.documentElement.dir=document.documentElement.lang=='ur'?'rtl':'ltr'">اردو</button></header>
+            <section class=hero><h1>{{System.Net.WebUtility.HtmlEncode(page.Home ? "Quetta Ride — Rides & deliveries across Quetta" : page.Title)}}</h1>
+            <p>{{intro}}</p>
+            <div class=actions><a class=get href='/downloads/QuettaRide-Customer.apk'>Download app</a>{{call}}</div></section>
+            {{homeBand}}
+            <footer><span>{{System.Net.WebUtility.HtmlEncode(book.Office)}}{{(phone.Length==0?"":" · "+System.Net.WebUtility.HtmlEncode(phone))}}</span>
+            <span class=apps><a href='/downloads/QuettaRide-Customer.apk'>Customer app</a><a href='/downloads/QuettaRide-Rider.apk'>Rider app</a>{{footerLinks}}</span></footer>
             """;
         return Results.Content(html, "text/html");
+    }
+
+    static string Plain(string? html)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(html ?? "", "<[^>]+>", " ");
+        text = System.Net.WebUtility.HtmlDecode(text);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+        return text.Length > 180 ? text[..177] + "..." : text;
     }
 
     static string Menu(SiteBook book)
     {
         var html = new StringBuilder();
-        foreach (var page in book.Pages.Where(p => p.OnMenu && string.IsNullOrEmpty(p.Parent)))
+        foreach (var page in book.Pages.Where(p => p.OnMenu && p.Place != "footer" && string.IsNullOrEmpty(p.Parent)))
         {
             var kids = book.Pages.Where(p => p.OnMenu && p.Parent == page.Slug).ToList();
             var href = page.Home ? "/" : "/p/" + Uri.EscapeDataString(page.Slug);
@@ -185,6 +222,7 @@ public sealed class RiderFile
     public bool AlsoDelivery { get; set; }
     public bool Agreed { get; set; }
     public string SignedName { get; set; } = "";
+    public string Email { get; set; } = "";
 }
 
 public static partial class AdminEndpoints
@@ -197,6 +235,7 @@ public static partial class AdminEndpoints
         admin.MapGet("/rider-files", RiderFiles);
         admin.MapPost("/rider-files", SaveRiderFile);
         admin.MapGet("/rider-files/{id}/agreement", RiderAgreement);
+        admin.MapPost("/riders/{id:guid}/remove", RemoveRider);
     }
 
     static string Optional(string name, string label, string value, string type = "text") =>
@@ -209,10 +248,15 @@ public static partial class AdminEndpoints
         var page = book.Pages.FirstOrDefault(p => p.Slug == slug) ?? book.Pages.FirstOrDefault() ?? new SitePage { Slug = "home", Title = "Home", Home = true };
         var pageList = string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}</a>"));
         var parents = string.Concat(book.Pages.Where(p => p.Slug != page.Slug).Select(p => $"<option value='{E(p.Slug)}'{(page.Parent==p.Slug?" selected":"")}>{E(p.Title)}</option>"));
-        var fields = Optional("slug", "Page address", page.Slug) + Optional("title", "Title", page.Title) +
-            $"<label>Menu parent<select name=parent><option value=''{(page.Parent.Length==0?" selected":"")}>Top of the menu</option>{parents}</select></label>" +
-            "<label class=composer>Page<textarea class=rich name=body>" + E(page.Body) + "</textarea></label>" +
-            Check("menu", "Show in the public menu", page.OnMenu) + Check("home", "Use as the public home page", page.Home);
+        var place = page.Place == "footer" ? "footer" : page.Parent.Length > 0 ? "sub" : "top";
+        var fields = "<div class=editor-grid>" +
+            "<label>Page address / slug<span class=slug><b>ride.sarpadi.com/</b>" + Optional("slug", "", page.Slug) + "</span></label>" +
+            Optional("title", "Page title", page.Title) +
+            $"<label>Menu parent / placement<select name=place><option value=top{(place=="top"?" selected":"")}>Top header menu</option><option value=footer{(place=="footer"?" selected":"")}>Footer links</option><option value=sub{(place=="sub"?" selected":"")}>Sub-menu under...</option></select></label>" +
+            $"<label>Under<select name=parent><option value=''>Choose a page</option>{parents}</select></label>" +
+            "<label class=switch>Show in public menu<input type=checkbox name=menu" + (page.OnMenu ? " checked" : "") + "></label>" +
+            "<label class=switch>Set as home page<input type=checkbox name=home" + (page.Home ? " checked" : "") + "></label></div>" +
+            "<label class=composer>Page content<textarea class=rich name=body>" + E(page.Body) + "</textarea></label>";
         var editor = """
             <script src="https://cdn.jsdelivr.net/npm/tinymce@7.6.1/tinymce.min.js" referrerpolicy="origin"></script>
             <script>
@@ -257,9 +301,12 @@ public static partial class AdminEndpoints
             "<label>Footer<textarea name=footer rows=4>" + E(book.Footer) + "</textarea></label>" +
             Check("enforce", "Block rides outside the marked service area. Leave this off while you are on trial.", book.EnforceAreas) +
             Slide(1) + Slide(2) + Slide(3);
+        var preview = page.Home ? "/" : "/p/" + Uri.EscapeDataString(page.Slug);
         return ConsolePage(ctx, "Public pages", "Write the public site here. The box supports headings, fonts, sizes, colours, lists, links, tables and images.",
-            "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div>" +
-            Form("/admin/site", Token(ctx, af), fields, "Save page", "composer-form") + editor +
+            "<style>.wp-desk{display:grid;grid-template-columns:280px 1fr;gap:.8rem;align-items:start}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.slug{display:flex;align-items:center;gap:.3rem}.slug b{font-weight:600;color:#5c7080}.switch{display:flex;align-items:center;justify-content:space-between}@media(max-width:900px){.wp-desk,.editor-grid{grid-template-columns:1fr}}</style>" +
+            "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div class=panel>" +
+            Form("/admin/site", Token(ctx, af), fields, "Save and publish page", "composer-form") +
+            $"<p><a class=action href='{preview}' target=_blank rel=noopener>Preview page</a></p>" + editor +
             "</div></div><details class=add-box><summary>Letterhead, header and slider</summary>" +
             Form("/admin/site", Token(ctx, af), Hidden("letter", "1") + letter, "Save letterhead") + "</details>");
     }
@@ -318,6 +365,10 @@ public static partial class AdminEndpoints
         if (page.Parent == page.Slug || book.Pages.All(p => p.Slug != page.Parent)) page.Parent = "";
         page.OnMenu = form.ContainsKey("menu");
         page.Home = form.ContainsKey("home");
+        var place = form["place"].ToString();
+        if (place == "footer") { page.Place = "footer"; page.Parent = ""; }
+        else if (place == "sub" && page.Parent.Length > 0) page.Place = "sub";
+        else { page.Place = "top"; page.Parent = ""; }
         if (page.Home) foreach (var other in book.Pages) other.Home = false;
         if (!book.Pages.Contains(page)) book.Pages.Add(page);
         if (!book.Pages.Any(p => p.Home) && book.Pages.Count > 0) book.Pages[0].Home = true;
@@ -325,51 +376,129 @@ public static partial class AdminEndpoints
         return Results.Redirect("/admin/site?slug=" + slug);
     }
 
-    static async Task<IResult> RiderFiles(HttpContext ctx, RideDb db, IAntiforgery af, Guid? id)
+    static async Task<IResult> RiderFiles(HttpContext ctx, RideDb db, IAntiforgery af, Guid? id, string? tab)
     {
         if (!StaffAccess.Has(ctx.User, "riders")) return Results.Forbid();
-        var riders = await db.Set<Account>().Where(a => a.Role == "Partner").OrderBy(a => a.Name).ToListAsync();
+        var riders = await db.Set<Account>().Where(a => a.Role == "Partner" && a.Enabled).OrderBy(a => a.Name).ToListAsync();
+        var ids = riders.Select(a => a.Id).ToArray();
+        var plates = await db.Set<Rider>().Where(r => ids.Contains(r.AccountId)).ToDictionaryAsync(r => r.AccountId);
         var files = SiteDesk.Riders();
-        var links = string.Concat(riders.Select(a => $"<p><a href='/admin/rider-files?id={a.Id}'>{E(a.Name)}</a> · {E(a.Phone)}</p>"));
-        var body = new StringBuilder(Panel("Riders", links.Length == 0 ? Empty("No riders yet", "A rider file appears after someone registers as a partner.") : links));
-        if (id is Guid riderId && riders.FirstOrDefault(a => a.Id == riderId) is { } rider)
+        int complete = 0, missing = 0, delivery = 0;
+        foreach (var rider in riders)
+        {
+            files.TryGetValue(rider.Id.ToString(), out var file);
+            file ??= new RiderFile();
+            var score = FileScore(file);
+            if (score == 100) complete++;
+            if (DigitsOnly(file.Cnic).Length != 13 || string.IsNullOrWhiteSpace(file.Licence)) missing++;
+            if (file.AlsoDelivery) delivery++;
+        }
+        var view = tab is "complete" or "incomplete" or "delivery" ? tab : "all";
+        var cards = $"<div class=file-stats><div class=blue><b>{riders.Count}</b><span>Total rider files</span></div><div class=green><b>{complete}</b><span>Complete profiles</span></div><div class=gold><b>{missing}</b><span>Missing CNIC or licence</span></div><div class=purple><b>{delivery}</b><span>Delivery enabled</span></div></div>";
+        var tabs = string.Concat(new[] { "all", "complete", "incomplete", "delivery" }.Select(name =>
+            $"<a href='/admin/rider-files?tab={name}'{(view==name?" aria-current=page":"")}>{char.ToUpper(name[0])+name[1..]}</a>"));
+        var rows = new StringBuilder();
+        var n = 0;
+        foreach (var rider in riders)
+        {
+            files.TryGetValue(rider.Id.ToString(), out var file);
+            file ??= new RiderFile();
+            var score = FileScore(file);
+            var show = view switch
+            {
+                "complete" => score == 100,
+                "incomplete" => score < 100,
+                "delivery" => file.AlsoDelivery,
+                _ => true
+            };
+            if (!show) continue;
+            n++;
+            plates.TryGetValue(rider.Id, out var ride);
+            var service = string.IsNullOrWhiteSpace(file.Service) ? ride?.VehicleType ?? "" : file.Service;
+            var pill = VehiclePill(string.IsNullOrWhiteSpace(service) ? "Bike" : service) + (file.AlsoDelivery ? " <span class='svc delivery'>Delivery</span>" : "");
+            var bar = score == 100 ? "<span class=ready>100% ready</span>" : $"<span class=wait>{score}% incomplete</span>";
+            var token = Token(ctx, af);
+            rows.Append($"<tr data-find='{E((rider.Name+" "+rider.Phone+" "+file.FatherName+" "+file.Cnic).ToLowerInvariant())}'><td>{n:00}</td><td><b>{E(rider.Name)}</b><br>{E(rider.Phone)}</td><td>{E(Blank(file.FatherName))}</td><td>{E(ShowCnic(file.Cnic))}</td><td class=pills>{pill}</td><td>{bar}</td><td class=row-actions><a class='pill view' href='/admin/rider-files?id={rider.Id}'>Open file</a><a class='pill edit' href='/admin/rider-files?id={rider.Id}'>Edit</a><a class='pill pdf' href='/admin/rider-files/{rider.Id}/agreement'>Agreement PDF</a>" +
+                Form($"/admin/riders/{rider.Id}/remove", token, "", "Delete", "row-review") + "</td></tr>");
+        }
+        var table = rows.Length == 0 ? Empty("No rider files", "Add a rider from rider management, or a rider can sign up in the rider app.") :
+            "<div class=table-scroll><table class='desk-table file-table'><thead><tr><th>S.No</th><th>Rider name and phone</th><th>Father name</th><th>CNIC</th><th>Service and delivery</th><th>File completion</th><th>Actions</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+        var filter = "<div class=desk-tools><nav class=file-tabs>" + tabs + "</nav><label>Search<span><input id=filefind type=search placeholder='Name, mobile, CNIC' oninput=\"var q=this.value.toLowerCase();document.querySelectorAll('.file-table tbody tr').forEach(r=>r.hidden=!r.dataset.find.includes(q))\"></span></label><a class='action tone-teal' href='/admin/riders.pdf'>Export PDF</a></div>";
+        var body = new StringBuilder("<style>.file-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.8rem}.file-stats div{color:#fff;border-radius:.8rem;padding:.7rem .8rem}.file-stats b{font-size:1.4rem;display:block}.file-stats .blue{background:#2457c5}.file-stats .green{background:#14804a}.file-stats .gold{background:#d89a1a}.file-stats .purple{background:#6d28d9}.file-tabs{display:flex;gap:.4rem}.file-tabs a{text-decoration:none;color:#17324a;padding:.3rem .6rem;border-radius:999px}.file-tabs a[aria-current]{background:#17324a;color:#fff}.ready{color:#14804a;font-weight:700}.wait{color:#b45309;font-weight:700}.file-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}@media(max-width:900px){.file-stats,.file-grid{grid-template-columns:1fr 1fr}}</style>");
+        body.Append(cards).Append(filter).Append(table);
+        if (id is Guid riderId && riders.FirstOrDefault(a => a.Id == riderId) is { } chosen)
         {
             files.TryGetValue(riderId.ToString(), out var file);
             file ??= new RiderFile();
-            var service = string.Concat(new (string, string)[] { ("", "Not set yet"), ("Bike", "Bike"), ("Rickshaw", "Rickshaw"), ("Car", "Car-Eco"), ("CarBusiness", "Car-AC"), ("Cargo", "Cargo") }
+            var service = string.Concat(new (string, string)[] { ("", "Bike / Rickshaw / Car"), ("Bike", "Bike"), ("Rickshaw", "Rickshaw"), ("Car", "Car-Eco"), ("CarBusiness", "Car-AC"), ("Cargo", "Cargo") }
                 .Select(o => $"<option value='{o.Item1}'{(file.Service==o.Item1?" selected":"")}>{o.Item2}</option>"));
-            var fields = Hidden("id", riderId) + Optional("father", "Father name", file.FatherName) + Optional("cnic", "CNIC (13 digits)", file.Cnic) + Optional("address", "Address", file.Address) +
+            var fields = "<div class=file-grid>" + Hidden("id", riderId) + Optional("father", "Father name", file.FatherName) + Optional("cnic", "CNIC (13 digits)", file.Cnic) + Optional("address", "Address", file.Address) +
                 Optional("phone2", "Second phone", file.Phone2) + Select("phone2kind", "Second number is for", ["Same", "Call", "WhatsApp"], string.IsNullOrEmpty(file.Phone2Kind) ? "Same" : file.Phone2Kind) +
                 $"<label>Type of service<select name=service>{service}</select></label>" +
                 Optional("licence", "Licence number", file.Licence) +
-                Optional("from", "Licence start", file.LicenceFrom) + Optional("to", "Licence expiry", file.LicenceTo) +
+                Optional("from", "Licence start", file.LicenceFrom, "date") + Optional("to", "Licence expiry", file.LicenceTo, "date") +
                 Optional("by", "Issued by", file.LicenceBy) + Optional("home", "Home address", file.Home) +
-                Optional("signed", "Typed signature", file.SignedName) +
-                Check("delivery", "Also does delivery", file.AlsoDelivery) + Check("agreed", "Agreed to the terms", file.Agreed);
-            body.Append(Panel(rider.Name + " · optional file", "<p class=field-hint>Every field can stay empty until you decide which ones matter.</p>" +
+                Optional("email", "Email", file.Email) + Optional("signed", "Typed signature", file.SignedName) +
+                Optional("password", "New password", "", "password") + Optional("confirm", "Confirm password", "", "password") +
+                "</div>" + Check("delivery", "Also does delivery", file.AlsoDelivery) + Check("agreed", "Agreed to the terms", file.Agreed);
+            body.Append(Panel(chosen.Name + " · rider file", "<p class=field-hint>Leave the password blank to keep the current one. A rider signs in with this password. There is no SMS code.</p>" +
                 Form("/admin/rider-files", Token(ctx, af), fields, "Save rider file") +
                 $"<p><a class=action href='/admin/rider-files/{riderId}/agreement'>Download agreement PDF</a></p>"));
         }
-        return ConsolePage(ctx, "Rider files", "Name, father, phones, licence and delivery choice. Nothing here is required yet.", body.ToString());
+        return ConsolePage(ctx, "Rider files", "Search, filter and print. The PDF uses the Quetta Ride letterhead.", body.ToString());
     }
 
-    static async Task<IResult> SaveRiderFile(HttpContext ctx, RideDb db)
+    static int FileScore(RiderFile file)
+    {
+        var filled = new[] { file.FatherName, file.Cnic, file.Address, file.Service, file.Licence, file.LicenceFrom, file.LicenceTo, file.LicenceBy, file.Home, file.Email }
+            .Count(x => !string.IsNullOrWhiteSpace(x));
+        return filled * 10;
+    }
+
+    static string DigitsOnly(string? value) => new((value ?? "").Where(char.IsDigit).ToArray());
+
+    static async Task<IResult> SaveRiderFile(HttpContext ctx, RideDb db, Accounts accounts)
     {
         if (!StaffAccess.Has(ctx.User, "riders")) return Results.Forbid();
         var form = await ctx.Request.ReadFormAsync();
         if (!Guid.TryParse(form["id"], out var id) || await db.Set<Account>().FindAsync(id) is not { Role: "Partner" })
             throw new RuleError("Choose a rider.", 404);
         var files = SiteDesk.Riders();
+        var email = form["email"].ToString().Trim();
+        var cnic = form["cnic"].ToString().Trim();
         files[id.ToString()] = new RiderFile
         {
-            FatherName = form["father"].ToString().Trim(), Cnic = form["cnic"].ToString().Trim(), Address = form["address"].ToString().Trim(), Phone2 = form["phone2"].ToString().Trim(),
+            FatherName = form["father"].ToString().Trim(), Cnic = cnic, Address = form["address"].ToString().Trim(), Phone2 = form["phone2"].ToString().Trim(),
             Phone2Kind = form["phone2kind"].ToString().Trim(), Service = form["service"].ToString().Trim(),
             Licence = form["licence"].ToString().Trim(), LicenceFrom = form["from"].ToString().Trim(), LicenceTo = form["to"].ToString().Trim(),
             LicenceBy = form["by"].ToString().Trim(), Home = form["home"].ToString().Trim(), SignedName = form["signed"].ToString().Trim(),
-            AlsoDelivery = form.ContainsKey("delivery"), Agreed = form.ContainsKey("agreed")
+            Email = email, AlsoDelivery = form.ContainsKey("delivery"), Agreed = form.ContainsKey("agreed")
         };
         SiteDesk.SaveRiders(files);
+        var password = form["password"].ToString();
+        if (password.Length > 0)
+            await accounts.SetPartnerPassword(id, password, form["confirm"].ToString(), email, cnic);
+        else if (email.Length > 0 || cnic.Length > 0)
+            await accounts.RememberPartnerOwner(id, email, cnic);
         return Results.Redirect("/admin/rider-files?id=" + id);
+    }
+
+    static async Task<IResult> RemoveRider(Guid id, HttpContext ctx, RideDb db)
+    {
+        if (!StaffAccess.Has(ctx.User, "riders")) return Results.Forbid();
+        var account = await db.Set<Account>().FindAsync(id);
+        if (account is not { Role: "Partner" }) return Results.NotFound();
+        account.Enabled = false;
+        if (await db.Set<Rider>().SingleOrDefaultAsync(r => r.AccountId == id) is Rider rider)
+        {
+            rider.Online = false;
+            rider.Approved = false;
+            rider.Review = "Closed";
+        }
+        await db.Set<Session>().Where(s => s.AccountId == id && !s.Revoked).ExecuteUpdateAsync(s => s.SetProperty(x => x.Revoked, true));
+        await db.Set<CustomerCredential>().Where(c => c.AccountId == id).ExecuteDeleteAsync();
+        Audit(db, ctx.User, "Removed rider", id.ToString(), "Sign-in closed from rider files");
+        return Results.Redirect("/admin/rider-files");
     }
 
     static async Task<IResult> RiderAgreement(Guid id, HttpContext ctx, RideDb db)

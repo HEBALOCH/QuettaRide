@@ -107,8 +107,11 @@ public static partial class AdminEndpoints
         body.Append($"<div class=desk-tools><form class=search method=get><label>Search<span>{Icon("search")}<input type=search name=q value='{E(query)}' placeholder='Name, mobile or plate'></span></label><label>Service<select name=vehicle>{vehicleOptions}</select></label><label>Status<select name=status>{statusOptions}</select></label><button type=submit>Filter</button></form><a class='action tone-teal' href='{export}'>{Icon("download")}Export PDF</a></div>");
         body.Append("<details class=add-box><summary>Add new rider</summary>"+Form("/admin/riders/add",token,
             Input("name","Rider name",attributes:"required maxlength=80")+Input("phone","Mobile number","tel",attributes:"required placeholder='03XX XXXXXXX'")+
-            Select("vehicle","Vehicle",ServicePricing.Vehicles)+Input("plate","Vehicle registration",attributes:"required maxlength=24"),"Add rider")+
-            "<p class=muted>The rider can sign in by SMS and submit documents for approval. Father name, CNIC and licence dates stay optional until you ask for them.</p></details>");
+            Select("vehicle","Vehicle",ServicePricing.Vehicles)+Input("plate","Vehicle registration",attributes:"maxlength=24")+
+            Input("email","Email",attributes:"maxlength=254")+Input("cnic","CNIC",attributes:"maxlength=15 placeholder='XXXXX-XXXXXXX-X'")+
+            Input("password","Password","password",attributes:"required minlength=8 maxlength=128")+
+            Input("confirm","Confirm password","password",attributes:"required minlength=8 maxlength=128"),"Add rider")+
+            "<p class=muted>The rider signs in with this password. No SMS code is sent. Father name and licence dates stay optional until you ask for them.</p></details>");
         var riderIds = riders.Take(30).Select(row => row.r.AccountId).ToArray();
         var training = (await db.Set<TrainingCompletion>().Where(row => riderIds.Contains(row.RiderId))
             .OrderByDescending(row => row.Version).ToListAsync()).ToLookup(row => row.RiderId);

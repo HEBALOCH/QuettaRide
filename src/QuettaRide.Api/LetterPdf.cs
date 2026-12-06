@@ -6,6 +6,8 @@ namespace QuettaRide;
 public static class LetterPdf
 {
     public static string Backdrop { get; set; } = "";
+    public static string Sheet { get; set; } = "";
+    static bool fullPage;
     static byte[]? art;
     static int artWidth, artHeight;
     static bool artLooked;
@@ -15,7 +17,7 @@ public static class LetterPdf
         var flat = Expand(headings, rows);
         bool banner = Art();
         var pages = new List<string>();
-        int per = banner ? 20 : 26;
+        int per = FullSheet() ? 12 : Art() ? 20 : 26;
         int count = Math.Max(1, (int)Math.Ceiling(flat.Count / (double)per));
         for (int page = 0; page < count; page++)
         {
@@ -62,6 +64,7 @@ public static class LetterPdf
 
     static string Page(string title, string subtitle, IReadOnlyList<string> headings, IReadOnlyList<string[]> rows, string office, string phone, string site, int page, int pages)
     {
+        if (FullSheet()) return SheetPage(title, subtitle, headings, rows, page, pages);
         var b = new StringBuilder();
         bool banner = Art();
         float titleY = 760;
@@ -115,14 +118,58 @@ public static class LetterPdf
         return b.ToString();
     }
 
+    static bool FullSheet()
+    {
+        Art();
+        return fullPage && art != null;
+    }
+
+    static string SheetPage(string title, string subtitle, IReadOnlyList<string> headings, IReadOnlyList<string[]> rows, int page, int pages)
+    {
+        var b = new StringBuilder();
+        b.Append("q 595 0 0 842 0 0 cm /Im0 Do Q\n");
+        b.Append("1 1 1 rg 118 688 360 46 re f\n");
+        b.Append("0.10 0.45 0.32 RG 1.2 w 118 688 360 46 re S\n");
+        b.Append("0.07 0.16 0.14 rg\n");
+        Text(b, 132, 712, 13, Clean(title.ToUpperInvariant()));
+        Text(b, 132, 696, 8, Clean(subtitle));
+        float y = 668;
+        int cols = Math.Max(1, headings.Count);
+        float width = 515f / cols;
+        b.Append("0.05 0.40 0.28 rg 36 ").Append((y - 4).ToString("0", CultureInfo.InvariantCulture)).Append(" 523 16 re f\n1 1 1 rg\n");
+        for (int i = 0; i < cols; i++) Text(b, 40 + i * width, y, 8, Clean(headings[i]));
+        y -= 16;
+        b.Append("0.08 0.16 0.14 rg\n");
+        var stripe = false;
+        foreach (var row in rows)
+        {
+            if (stripe) b.Append("0.93 0.97 0.94 rg 36 ").Append((y - 3).ToString("0", CultureInfo.InvariantCulture)).Append(" 523 14 re f\n0.08 0.16 0.14 rg\n");
+            stripe = !stripe;
+            for (int i = 0; i < cols; i++)
+                Text(b, 40 + i * width, y, 8, Clean(i < row.Length ? row[i] : ""));
+            y -= 14;
+        }
+        if (rows.Count == 0) Text(b, 40, y, 10, "No rows in this report.");
+        b.Append("0.04 0.42 0.27 rg 200 16 195 22 re f\n1 1 1 rg\n");
+        Text(b, 248, 22, 8, "Page " + page + " of " + pages);
+        return b.ToString();
+    }
+
     static bool Art()
     {
         if (artLooked) return art != null;
         artLooked = true;
+        if (TryArt(Sheet)) { fullPage = true; return true; }
+        fullPage = false;
+        return TryArt(Backdrop);
+    }
+
+    static bool TryArt(string path)
+    {
         try
         {
-            if (string.IsNullOrWhiteSpace(Backdrop) || !File.Exists(Backdrop)) return false;
-            var bytes = File.ReadAllBytes(Backdrop);
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+            var bytes = File.ReadAllBytes(path);
             if (bytes.Length < 32 || bytes[0] != 0xFF || bytes[1] != 0xD8) return false;
             for (int i = 2; i < bytes.Length - 9; i++)
             {

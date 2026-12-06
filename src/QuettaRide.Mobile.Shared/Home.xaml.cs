@@ -225,8 +225,7 @@ public partial class Home : ContentPage
         ResetBatchDraft();
         live.Stop();
         if (RideClient.TestingBuild) { TestLogin(); return; }
-        if (!Partner) { CustomerLogin(false); return; }
-        PhoneLogin();
+        CustomerLogin(false);
     }
 
     void PhoneLogin()
