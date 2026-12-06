@@ -128,19 +128,21 @@ public static partial class AdminEndpoints
         });
         admin.MapGet("/riders",RidersPage);
         admin.MapGet("/riders.pdf",RidersPdf);
-        admin.MapPost("/riders/add",async(HttpContext ctx,RideDb db)=>{
+        admin.MapPost("/riders/add",async(HttpContext ctx,RideDb db,Accounts accounts)=>{
             if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();
             var form=await ctx.Request.ReadFormAsync();
             var phone=Rules.Phone(form["phone"]);
             if(Accounts.Synthetic(phone))throw new RuleError("Choose a rider's own mobile number.",400);
             if(await db.Set<Account>().AnyAsync(a=>a.Role=="Partner" && a.Phone==phone))
                 throw new RuleError("A rider with this mobile number already exists.",409);
+            var plate=form["plate"].ToString().Trim();
             var account=new Account{Role="Partner",Phone=phone,Name=Rules.Required(form["name"],80)};
-            var rider=new Rider{AccountId=account.Id,Plate=Rules.Required(form["plate"],24),VehicleType=ServicePricing.Vehicle(form["vehicle"].ToString())};
+            var rider=new Rider{AccountId=account.Id,Plate=plate.Length==0?"":Rules.Required(plate,24),VehicleType=ServicePricing.Vehicle(form["vehicle"].ToString())};
             db.Add(account);
             db.Add(rider);
+            await accounts.SetPartnerPassword(account.Id, form["password"].ToString(), form["confirm"].ToString(), form["email"].ToString(), form["cnic"].ToString());
             Audit(db,ctx.User,"Created rider",account.Id.ToString(),"Added from rider management");
-            return Results.Redirect("/admin/riders?q="+Uri.EscapeDataString(rider.Plate));
+            return Results.Redirect("/admin/riders?q="+Uri.EscapeDataString(account.Name));
         });
         admin.MapGet("/doc/{id:guid}",async(Guid id,HttpContext ctx,RideDb db)=>{if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();var d=await db.Set<Document>().FindAsync(id)??throw new RuleError("Document missing.",404);return Results.File(Path.Combine(root,"documents",d.FileKey),d.ContentType);});
         admin.MapPost("/review",async(HttpContext ctx,RideDb db)=>{if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();var f=await ctx.Request.ReadFormAsync();var id=Guid.Parse(f["id"].ToString());var r=await db.Set<Rider>().SingleAsync(x=>x.AccountId==id);var docs=(await db.Set<Document>().Where(x=>x.RiderId==id&&x.Status!="Replaced").OrderByDescending(x=>x.Created).ToListAsync()).DistinctBy(x=>x.Kind).ToList();var reason=Rules.Required(f["reason"],240);

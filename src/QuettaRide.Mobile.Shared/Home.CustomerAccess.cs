@@ -125,7 +125,7 @@ public partial class Home
             var value = password.Text ?? "";
             if (value.Length == 0) { password.Focus(); throw new Exception(L("Enter your password.", "اپنا پاس ورڈ درج کریں۔")); }
             if (showConnection && serverDraft.Length > 0) api.SetAddress(serverDraft);
-            var session = await api.Call("auth/customer/login", new { phone, password = value });
+            var session = await api.Call(Partner ? "auth/partner/login" : "auth/customer/login", new { phone, password = value });
             await api.Save(session);
             password.Text = "";
             Start("loading", L("Preparing your ride...", "آپ کی سواری تیار ہو رہی ہے..."));
@@ -133,7 +133,8 @@ public partial class Home
         }
         password.Completed += (_, _) => _ = Run(Submit);
         sheet.Add(ScenicGold(L("Sign in", "سائن ان کریں"), Submit));
-        sheet.Add(ScenicLine(L("Sign in via SMS (OTP)", "ایس ایم ایس سے سائن ان کریں"), () => { PhoneLogin(); return Task.CompletedTask; }));
+        if (!Partner)
+            sheet.Add(ScenicLine(L("Sign in via SMS (OTP)", "ایس ایم ایس سے سائن ان کریں"), () => { PhoneLogin(); return Task.CompletedTask; }));
         sheet.Add(ScenicLine("☎  " + L("Change number", "نمبر تبدیل کریں"), () => { SignWelcome(); return Task.CompletedTask; }));
         sheet.Add(ScenicSwap(L("Don't have an account?", "اکاؤنٹ نہیں ہے؟"), L("Sign up", "سائن اپ"), () => { SignUpForm(); return Task.CompletedTask; }));
     }
@@ -141,9 +142,11 @@ public partial class Home
     void SignUpForm()
     {
         Start("signup", L("Sign up", "سائن اپ کریں"));
-        ScenicSheet(out var sheet, true);
+        ScenicSheet(out var sheet, !Partner);
         sheet.Add(ScenicTitle(L("Create an account", "اکاؤنٹ بنائیں")));
-        sheet.Add(ScenicNote(L("Enter your details to start riding & delivering", "سواری اور ترسیل شروع کرنے کے لیے تفصیل درج کریں")));
+        sheet.Add(ScenicNote(Partner
+            ? L("Send a rider request. After the office approves it you can take rides, and your balance stays on this account.", "رائیڈر کی درخواست بھیجیں۔ منظوری کے بعد سواری لے سکتے ہیں اور بیلنس اسی اکاؤنٹ میں رہے گا۔")
+            : L("Enter your details to start riding & delivering", "سواری اور ترسیل شروع کرنے کے لیے تفصیل درج کریں")));
         sheet.Add(ScenicCaption(L("Full name", "پورا نام")));
         var name = ScenicInput(L("Full name", "پورا نام"), "", Keyboard.Default, false, out var nameBox);
         sheet.Add(nameBox);
@@ -156,6 +159,28 @@ public partial class Home
         sheet.Add(ScenicCaption(L("Confirm password", "پاس ورڈ دوبارہ")));
         var confirm = ScenicSecret(L("Confirm password", "پاس ورڈ دوبارہ"), out var confirmBox);
         sheet.Add(confirmBox);
+        Entry? mail = null, card = null, plate = null;
+        Picker? vehicle = null;
+        if (Partner)
+        {
+            sheet.Add(ScenicCaption(L("Email", "ای میل")));
+            mail = ScenicInput("name@example.com", "", Keyboard.Email, false, out var mailBox);
+            mail.MaxLength = 254;
+            sheet.Add(mailBox);
+            sheet.Add(ScenicCaption(L("CNIC number", "شناختی کارڈ نمبر")));
+            card = ScenicInput("XXXXX-XXXXXXX-X", "", Keyboard.Numeric, false, out var cardBox);
+            card.MaxLength = 15;
+            sheet.Add(cardBox);
+            sheet.Add(ScenicCaption(L("Vehicle", "گاڑی")));
+            vehicle = new Picker { Title = L("Vehicle", "گاڑی"), TextColor = C("#111827") };
+            foreach (var kind in new[] { "Bike", "Rickshaw", "Car", "CarBusiness", "Cargo" }) vehicle.Items.Add(kind);
+            vehicle.SelectedIndex = 0;
+            sheet.Add(vehicle);
+            sheet.Add(ScenicCaption(L("Vehicle registration, if you have it", "رجسٹریشن، اگر ہو")));
+            plate = ScenicInput(L("Registration", "رجسٹریشن"), "", Keyboard.Default, false, out var plateBox);
+            plate.MaxLength = 24;
+            sheet.Add(plateBox);
+        }
         var agree = new CheckBox { Color = C("#E0B15A"), VerticalOptions = LayoutOptions.Center };
         var terms = new VerticalStackLayout { Spacing = 0 };
         terms.Add(new Label { Text = L("I agree to the", "میں متفق ہوں"), FontSize = 13, TextColor = C("#4B5563") });
@@ -197,7 +222,9 @@ public partial class Home
             JsonNode session;
             try
             {
-                session = await api.Call("auth/customer/signup", new { phone, password = value, name = person });
+                session = Partner
+                    ? await api.Call("auth/partner/signup", new { phone, password = value, name = person, email = mail?.Text ?? "", cnic = card?.Text ?? "", vehicle = vehicle?.SelectedItem?.ToString() ?? "Bike", plate = plate?.Text ?? "" })
+                    : await api.Call("auth/customer/signup", new { phone, password = value, name = person });
             }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict && ex.Message.Contains("already", StringComparison.OrdinalIgnoreCase))
             {
@@ -206,6 +233,12 @@ public partial class Home
             }
             await api.Save(session);
             password.Text = confirm.Text = "";
+            if (Partner)
+            {
+                Start("loading", L("Waiting for approval", "منظوری کا انتظار"));
+                await Dashboard();
+                return;
+            }
             CustomerAccountDetails();
         }
         name.ReturnType = ReturnType.Next;
@@ -230,7 +263,8 @@ public partial class Home
         sheet.Add(new Label { Text = phone, FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = C("#1F2937"), Margin = new Thickness(2, 4, 0, 8) });
         sheet.Add(ScenicGold(L("Sign in", "سائن ان کریں"), () => { SignPassword(); return Task.CompletedTask; }));
         sheet.Add(ScenicLine(L("Forgot password?", "پاس ورڈ بھول گئے؟"), () => { ForgotPassword(); return Task.CompletedTask; }));
-        sheet.Add(ScenicLine(L("Sign in via SMS (OTP)", "ایس ایم ایس سے سائن ان کریں"), () => { PhoneLogin(); return Task.CompletedTask; }));
+        if (!Partner)
+            sheet.Add(ScenicLine(L("Sign in via SMS (OTP)", "ایس ایم ایس سے سائن ان کریں"), () => { PhoneLogin(); return Task.CompletedTask; }));
         sheet.Add(ScenicSwap(L("Not your number?", "یہ آپ کا نمبر نہیں؟"), L("Use a different number", "دوسرا نمبر"), () => { SignUpForm(); return Task.CompletedTask; }));
     }
 
@@ -330,7 +364,7 @@ public partial class Home
         async Task Confirm()
         {
             phone = ReadMobileNumber(number);
-            var result = await api.Call("auth/customer/owner-code", new { phone, email = email.Text ?? "", cnic = cnic.Text ?? "" });
+            var result = await api.Call(Partner ? "auth/partner/owner-code" : "auth/customer/owner-code", new { phone, email = email.Text ?? "", cnic = cnic.Text ?? "" });
             shownResetCode = result.Str("code");
             if (shownResetCode.Length != 4) throw new Exception(L("The reset code did not arrive. Try again.", "کوڈ نہیں ملا۔ دوبارہ کوشش کریں۔"));
             ShowResetCode(shownResetCode);
@@ -368,7 +402,7 @@ public partial class Home
             if ((typed.Text ?? "") != code) { typed.Focus(); throw new Exception(L("Type the 4-digit code shown above.", "اوپر دیا گیا 4 ہندسوں کا کوڈ لکھیں۔")); }
             var value = ReadNewPassword(password);
             if ((confirm.Text ?? "") != value) { confirm.Focus(); throw new Exception(L("The two passwords do not match.", "دونوں پاس ورڈ ایک جیسے نہیں۔")); }
-            await api.Call("auth/customer/reset", new { phone, code, password = value });
+            await api.Call(Partner ? "auth/partner/reset" : "auth/customer/reset", new { phone, code, password = value });
             shownResetCode = "";
             SignPassword();
             Feedback(L("Password updated. Sign in with your new password.", "پاس ورڈ تبدیل ہو گیا۔ نئے پاس ورڈ سے سائن ان کریں۔"));

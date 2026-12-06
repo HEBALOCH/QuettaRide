@@ -119,6 +119,7 @@ app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();
 SiteDesk.Folder=Path.Combine(root,"site");
 SiteDesk.MediaFolder=Path.Combine(app.Environment.WebRootPath,"site-media");
 LetterPdf.Backdrop=Path.Combine(app.Environment.WebRootPath,"quetta-day.jpg");
+LetterPdf.Sheet=Path.Combine(app.Environment.WebRootPath,"letterhead.jpg");
 app.MapGet("/",()=>SiteDesk.Public(null));
 app.MapGet("/p/{slug}",(string slug)=>SiteDesk.Public(slug));
 app.MapGet("/map",MapPage.Render);

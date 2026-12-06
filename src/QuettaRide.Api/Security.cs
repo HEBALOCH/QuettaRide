@@ -103,6 +103,8 @@ public sealed partial class Accounts(RideDb db, IConfiguration config, IHttpClie
     }
     private async Task<IResult> SignIn(Challenge c)
     {
+        if(c.Role=="Partner" && !config.GetValue<bool>("Development:Simulation"))
+            throw new RuleError("Sign in with your password. Use Sign up in the rider app, or ask the office to set one.",400);
         var a=await db.Set<Account>().SingleOrDefaultAsync(x=>x.Phone==c.Phone && x.Role==c.Role);
         if(a==null)
         {
