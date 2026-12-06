@@ -135,6 +135,8 @@ public static class SiteDesk
             main { width:min(820px,90vw); margin:0 auto 2rem; background:rgba(255,255,255,.92); border:1px solid #d5e2ea; border-top:4px solid #e0b15a; border-radius:1.2rem; padding:1.5rem 1.3rem; }
             footer { padding:1.2rem 5vw 2.2rem; color:#3d5160; font-size:.9rem; }
             footer a { color:#1d3c4f; }
+            .apps { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.8rem; }
+            .apps a { background:#12345c; color:#fff; text-decoration:none; border-radius:999px; padding:.45rem .9rem; font-weight:700; }
             </style>
             <div class=hero><header><nav>{{menu}}</nav></header></div>
             <div class=banner>{{System.Net.WebUtility.HtmlEncode(book.Header)}}</div>
@@ -142,7 +144,7 @@ public static class SiteDesk
             <main><h1>{{System.Net.WebUtility.HtmlEncode(page.Title)}}</h1>{{page.Body}}</main>
             <footer>{{System.Net.WebUtility.HtmlEncode(book.Office)}} · {{System.Net.WebUtility.HtmlEncode(book.Phone)}} {{System.Net.WebUtility.HtmlEncode(book.Toll)}}{{map}}
             {{book.Footer}}
-            <p><a href='/admin'>Staff desk</a></p></footer>
+            <p class=apps><a href='/downloads/QuettaRide-Customer.apk'>Customer app</a><a href='/downloads/QuettaRide-Rider.apk'>Rider app</a><a href='/admin'>Staff desk</a></p></footer>
             """;
         return Results.Content(html, "text/html");
     }
