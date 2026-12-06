@@ -492,7 +492,7 @@ public partial class Home
         }
         var plate = Partner ? Field(L("Vehicle registration", "گاڑی کا رجسٹریشن نمبر"), profile.Str("plate")) : null;
         if (plate != null) plate.MaxLength = 24;
-        Entry? father = null, address = null, phone2 = null, licence = null, licenceFrom = null, licenceTo = null, licenceBy = null, home = null, signed = null;
+        Entry? father = null, address = null, phone2 = null, cnic = null, licence = null, licenceFrom = null, licenceTo = null, licenceBy = null, home = null, signed = null;
         Switch? alsoDelivery = null, agreed = null;
         var phoneUse = "Same";
         if (Partner)
@@ -502,6 +502,8 @@ public partial class Home
             Section(L("Rider file", "رائیڈر فائل"));
             Body.Add(Caption(L("Optional for now. Fill what you have. You can add the rest later.", "ابھی ضروری نہیں۔ جو معلومات ہوں درج کریں، باقی بعد میں۔")));
             father = Field(L("Father name", "والد کا نام"), dossier.Str("fatherName"));
+            cnic = Field(L("CNIC", "شناختی کارڈ"), dossier.Str("cnic"));
+            if (cnic != null) cnic.MaxLength = 15;
             address = Field(L("Address", "پتہ"), dossier.Str("address"));
             phone2 = Field(L("Second phone", "دوسرا نمبر"), dossier.Str("phone2"), Keyboard.Telephone);
             var kind = dossier.Str("phone2Kind");
@@ -537,7 +539,7 @@ public partial class Home
             if (Partner)
                 await api.Call("partner/dossier", new
                 {
-                    fatherName = father?.Text ?? "", address = address?.Text ?? "", phone2 = phone2?.Text ?? "", phone2Kind = phoneUse,
+                    fatherName = father?.Text ?? "", cnic = cnic?.Text ?? "", address = address?.Text ?? "", phone2 = phone2?.Text ?? "", phone2Kind = phoneUse,
                     licence = licence?.Text ?? "", licenceFrom = licenceFrom?.Text ?? "", licenceTo = licenceTo?.Text ?? "",
                     licenceBy = licenceBy?.Text ?? "", home = home?.Text ?? "", signedName = signed?.Text ?? "",
                     alsoDelivery = alsoDelivery?.IsToggled == true, agreed = agreed?.IsToggled == true

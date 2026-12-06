@@ -32,6 +32,8 @@ label{display:block;font-size:.91rem;font-weight:650;margin:.9rem 0 .35rem}.fiel
 <section class="apps" aria-label="Test apps">
 <article><h2>Live customer app</h2><p>Use this when the private test server is closed. Sign in with your own mobile number.</p>
 <a href="/downloads/QuettaRide-Customer.apk" download>Download live customer app</a></article>
+<article><h2>Live rider app</h2><p>Install this on the rider’s phone. Go online, accept a request, and complete the ride. Sign in with the rider’s own mobile number.</p>
+<a href="/downloads/QuettaRide-Rider.apk" download>Download live rider app</a></article>
 <article><h2>Customer test</h2><p>Request a ride, choose your rider and check the fare. Only works while a test session is open.</p>
 <a href="/downloads/QuettaRide-Customer-Test.apk" download>Download customer APK</a>
 <div class="credentials" hidden><label for="customer">Customer testing code</label><div class="field"><input id="customer" readonly spellcheck="false"><button data-copy="customer" aria-label="Copy customer code">Copy</button></div></div></article>

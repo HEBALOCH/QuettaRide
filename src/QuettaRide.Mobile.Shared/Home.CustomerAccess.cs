@@ -141,7 +141,7 @@ public partial class Home
     void SignUpForm()
     {
         Start("signup", L("Sign up", "سائن اپ کریں"));
-        ScenicSheet(out var sheet);
+        ScenicSheet(out var sheet, true);
         sheet.Add(ScenicTitle(L("Create an account", "اکاؤنٹ بنائیں")));
         sheet.Add(ScenicNote(L("Enter your details to start riding & delivering", "سواری اور ترسیل شروع کرنے کے لیے تفصیل درج کریں")));
         sheet.Add(ScenicCaption(L("Full name", "پورا نام")));
@@ -213,6 +213,8 @@ public partial class Home
         password.Completed += (_, _) => confirm.Focus();
         confirm.Completed += (_, _) => { if (PakistanReady(number.Text)) _ = Run(Submit); };
         var signup = ScenicDark(L("Sign up", "سائن اپ"), Submit);
+        signup.HeightRequest = 46;
+        foreach (var entry in fields) entry.HeightRequest = 42;
         sheet.Add(signup);
         HoldUntilPakistanNumber(number, signup);
         sheet.Add(ScenicSwap(L("Already have an account?", "پہلے سے اکاؤنٹ ہے؟"), L("Sign in", "سائن ان"), () => { SignWelcome(); return Task.CompletedTask; }));

@@ -324,10 +324,8 @@ public partial class Home
 
     void ScenicLoad(string caption)
     {
-        ScenicSheet(out var sheet);
-        sheet.Add(new Label { Text = "Quetta Ride", FontSize = 28, FontAttributes = FontAttributes.Bold, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
-        sheet.Add(new Label { Text = L("Rides & deliveries", "سواریاں اور ترسیل"), FontSize = 13, TextColor = C("#6B5A3E"), HorizontalTextAlignment = TextAlignment.Center });
-        sheet.Add(new ActivityIndicator { IsRunning = true, Color = C("#C4922E"), WidthRequest = 36, HeightRequest = 36, Margin = new Thickness(0, 8, 0, 0), HorizontalOptions = LayoutOptions.Center });
+        ScenicSheet(out var sheet, true);
+        sheet.Add(new ActivityIndicator { IsRunning = true, Color = C("#C4922E"), WidthRequest = 36, HeightRequest = 36, Margin = new Thickness(0, 12, 0, 0), HorizontalOptions = LayoutOptions.Center });
         sheet.Add(new Label { Text = caption, FontSize = 16, TextColor = C("#1F2937"), HorizontalTextAlignment = TextAlignment.Center });
     }
 
@@ -380,7 +378,7 @@ public partial class Home
         return art;
     }
 
-    void ScenicSheet(out VerticalStackLayout sheet)
+    void ScenicSheet(out VerticalStackLayout sheet, bool fit = false)
     {
         var root = ScenicRoot();
         var top = new Grid
@@ -390,15 +388,16 @@ public partial class Home
         };
         top.Add(ScenicBrand());
         top.Add(ScenicLanguageChip(), 1, 0);
-        sheet = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(18, 16, 18, 18) };
+        sheet = new VerticalStackLayout { Spacing = fit ? 4 : 8, Padding = new Thickness(16, fit ? 10 : 16, 16, fit ? 8 : 18) };
         var card = new Border
         {
-            Content = new ScrollView { Content = sheet },
-            BackgroundColor = Color.FromRgba(255, 255, 255, 0.62),
+            Content = new ScrollView { Content = sheet, VerticalScrollBarVisibility = ScrollBarVisibility.Never },
+            BackgroundColor = Color.FromRgba(255, 255, 255, fit ? 0.92 : 0.78),
             Stroke = Color.FromRgba(255, 255, 255, 0.92),
             StrokeThickness = 1.2,
             StrokeShape = new RoundRectangle { CornerRadius = 28 },
-            Margin = new Thickness(14, 10, 14, 6)
+            Margin = new Thickness(14, 8, 14, fit ? 16 : 6),
+            VerticalOptions = LayoutOptions.Fill
         };
         card.Shadow = SoftShadow();
         var page = new Grid
@@ -407,12 +406,12 @@ public partial class Home
             {
                 new RowDefinition(GridLength.Auto),
                 new RowDefinition(GridLength.Star),
-                new RowDefinition(GridLength.Auto)
+                new RowDefinition(fit ? new GridLength(0) : GridLength.Auto)
             }
         };
         page.Add(top);
         page.Add(card, 0, 1);
-        page.Add(ScenicVehicles(), 0, 2);
+        if (!fit) page.Add(ScenicVehicles(), 0, 2);
         root.Add(page);
         Stage.Add(root);
     }
