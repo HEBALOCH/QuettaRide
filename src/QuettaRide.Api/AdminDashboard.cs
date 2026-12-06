@@ -10,6 +10,7 @@ public static partial class AdminEndpoints
     static void MapDashboard(RouteGroupBuilder admin)
     {
         admin.MapGet("",Overview);
+        admin.MapGet("/find",FindPage);
         admin.MapGet("/access-denied",(HttpContext ctx) =>
             ConsolePage(ctx,"Access restricted","Your account does not have permission to use this workspace.",
                 "<a class=action href='/admin'>Back to overview</a>",status:403));
@@ -48,6 +49,7 @@ public static partial class AdminEndpoints
         if(Can("features"))
             Metric("Services paused",await db.Set<ServiceSwitch>().CountAsync(x=>!x.Enabled),"settings","amber","/admin/features?state=off");
         var body = new StringBuilder();
+        body.Append(await DeskStats(ctx,db));
         if(metrics.Length>0) body.Append("<dl class=metrics>"+metrics+"</dl>");
         var links = StaffAccess.Modules.Where(m=>Can(m.Code)).DistinctBy(m=>m.Url)
             .Select(m=>WorkspaceLink(m.Url,m.Label,m.Icon)).ToList();
@@ -65,6 +67,63 @@ public static partial class AdminEndpoints
                 "<a class=activity-link href='/admin/activity'>View all staff activity</a>"));
         }
         return ConsolePage(ctx,"Operations overview","Quetta service activity and your assigned workspaces.",body.ToString());
+    }
+
+    static async Task<string> DeskStats(HttpContext ctx,RideDb db)
+    {
+        bool Can(string code) => StaffAccess.Has(ctx.User,code);
+        if(!Can("bookings") && !Can("riders") && !Can("finance")) return "";
+        var cards = new StringBuilder("<dl class='metrics desk-stats'>");
+        void Card(string name,string value,string icon,string tone,string url) =>
+            cards.Append($"<div class='metric {tone}'><dt><span class=metric-icon>{Icon(icon)}</span><a href='{url}'>{E(name)}</a></dt><dd>{E(value)}</dd></div>");
+        if(Can("bookings"))
+            Card("Total rides",(await db.Set<Trip>().CountAsync()).ToString("N0"),"dispatch","blue","/admin/dispatch");
+        if(Can("riders"))
+        {
+            Card("Active riders",(await db.Set<Rider>().CountAsync(r=>r.Approved)).ToString("N0"),"riders","mint","/admin/riders?status=Approved");
+            Card("Pending approvals",(await db.Set<Rider>().CountAsync(r=>r.Review=="Pending")).ToString("N0"),"alerts","amber","/admin/riders?status=Pending");
+        }
+        if(Can("bookings") || Can("finance"))
+        {
+            var midnight = DateTime.UtcNow.AddHours(5).Date.AddHours(-5);
+            var revenue = await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id
+                                 where t.State=="Completed" && t.Completed!=null && t.Completed>=midnight select (long?)q.Fare).SumAsync() ?? 0;
+            Card("Daily revenue",Rules.Pkr(revenue),"finance","mint","/admin/reports");
+        }
+        cards.Append("</dl>");
+        return cards.ToString();
+    }
+
+    static async Task<IResult> FindPage(HttpContext ctx,RideDb db,string? q)
+    {
+        var term = q?.Trim() ?? "";
+        if(term.Length < 2)
+            return ConsolePage(ctx,"Search","Look across customers, riders and rides.",
+                Empty("Type at least two characters","The top search looks through names, mobile numbers, plates and ride ids."));
+        var body = new StringBuilder();
+        if(StaffAccess.Has(ctx.User,"bookings"))
+        {
+            var customers = await db.Set<Account>().AsNoTracking().Where(a=>a.Role=="Customer" && (a.Name.Contains(term) || a.Phone.Contains(term)))
+                .OrderBy(a=>a.Name).Take(20).ToListAsync();
+            body.Append(Panel("Customers", customers.Count==0 ? Empty("No customers","Try another name or mobile number.")
+                : "<ul class=find-list>"+string.Concat(customers.Select(a=>$"<li><a href='/admin/people/customers/{a.Id}'>{E(a.Name)}</a><span>{E(a.Phone)}</span></li>"))+"</ul>"));
+        }
+        if(StaffAccess.Has(ctx.User,"riders"))
+        {
+            var riders = await (from r in db.Set<Rider>() join a in db.Set<Account>() on r.AccountId equals a.Id
+                                where a.Name.Contains(term) || a.Phone.Contains(term) || r.Plate.Contains(term)
+                                orderby a.Name select new { a.Id, a.Name, a.Phone, r.Plate, r.Review }).Take(20).ToListAsync();
+            body.Append(Panel("Riders", riders.Count==0 ? Empty("No riders","Try a name, mobile number or plate.")
+                : "<ul class=find-list>"+string.Concat(riders.Select(a=>$"<li><a href='/admin/riders?q={Uri.EscapeDataString(a.Plate.Length>0?a.Plate:a.Name)}'>{E(a.Name)}</a><span>{E(a.Phone)} · {E(a.Plate)} · {E(a.Review)}</span></li>"))+"</ul>"));
+        }
+        if(StaffAccess.Has(ctx.User,"bookings") && Guid.TryParse(term,out var id))
+        {
+            var trip = await db.Set<Trip>().AsNoTracking().FirstOrDefaultAsync(t=>t.Id==id);
+            body.Append(Panel("Ride", trip==null ? Empty("No ride with that id","Paste the full ride id.")
+                : $"<p><a href='/admin/trip/{trip.Id}'>{E(trip.State)}</a> · {Time(trip.Created)}</p>"));
+        }
+        if(body.Length==0) body.Append(Empty("Nothing you can search","This login cannot open customers, riders or rides."));
+        return ConsolePage(ctx,"Search","Results for "+term,body.ToString());
     }
 
     static string WorkspaceLink(string url,string title,string icon) =>

@@ -127,6 +127,7 @@ public static partial class AdminEndpoints
             return Results.Redirect($"/admin/trip/{id}");
         });
         admin.MapGet("/riders",RidersPage);
+        admin.MapGet("/riders.pdf",RidersPdf);
         admin.MapPost("/riders/add",async(HttpContext ctx,RideDb db)=>{
             if(!StaffAccess.Has(ctx.User,"riders"))return Results.Forbid();
             var form=await ctx.Request.ReadFormAsync();

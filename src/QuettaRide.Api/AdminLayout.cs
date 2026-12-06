@@ -49,7 +49,7 @@ public static partial class AdminEndpoints
             var selected = path.Equals(href,StringComparison.OrdinalIgnoreCase) || (href!="/admin" && path.StartsWith(href+"/",StringComparison.OrdinalIgnoreCase)) || (href == "/admin/dispatch" && path.StartsWith("/admin/trip/",StringComparison.Ordinal));
             nav.Append($"<a href='{href}'{(selected ? " aria-current=page" : "")}>{Icon(symbol)}<span>{E(label)}</span></a>");
         }
-        Link("/admin","Overview","signal");
+        Link("/admin","Dashboard","signal");
         void Group(string name,Action links)
         {
             int start=nav.Length;
@@ -73,7 +73,7 @@ public static partial class AdminEndpoints
             Module("bookings","Dispatch board");Module("merchants");Module("orders");Module("commutes");Module("support");
         });
         Group("Fleet & Users",()=>{
-            Module("riders","Riders");Module("bookings","Customers","/admin/people/customers");
+            Module("riders","Riders & Drivers");Module("bookings","Customers","/admin/people/customers");
             Module("riders","Rider ranks & profiles","/admin/people/riders");
         });
         Group("Finance & Pricing",()=>{
@@ -101,10 +101,14 @@ public static partial class AdminEndpoints
             <header class="ops-bar">
               <button type="button" id="rail-toggle" aria-controls="ops-rail" aria-expanded="true" aria-label="Toggle navigation" title="Toggle navigation"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
               <a class="ops-brand" href="/admin">{Brand}</a>
+              <form class="global-search" method="get" action="/admin/find" role="search">
+                <label><span class="sr-only">Global search</span><span>{Icon("search")}<input type="search" name="q" placeholder="Global Search" aria-label="Search customers, riders and rides"></span></label>
+              </form>
               <div class="ops-tools">
                 <div class="account-menu">
                   <button type="button" id="account-toggle" aria-expanded="false" aria-controls="account-panel" aria-label="Account menu" title="Account menu">
                     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+                    <span class="account-role">{E(role)}</span>
                     <span class="account-name">{E(user)}</span>
                   </button>
                   <div id="account-panel" class="account-panel" hidden>
@@ -185,8 +189,8 @@ public static partial class AdminEndpoints
     {
         var tone = state switch {
             "Searching" or "Open" or "Pending" => "gold",
-            "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" => "green",
-            "Assigned" or "Arrived" or "InProgress" => "blue",
+            "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" or "Active" or "Gold" => "green",
+            "Assigned" or "Arrived" or "InProgress" or "Silver" => "blue",
             "Cancelled" or "Suspended" or "Rejected" => "red",
             _ => "gray"
         };
@@ -194,10 +198,10 @@ public static partial class AdminEndpoints
     }
     static string Search(string label,string? query,string hint) =>
         $"<form class=search method=get><label>{E(label)}<span>{Icon("search")}<input type=search name=q value='{E(query)}' placeholder='{E(hint)}'></span></label><button type=submit>Search</button></form>";
-    static string Pager(int page,bool hasMore,string? query)
+    static string Pager(int page,bool hasMore,string? query,string extra="")
     {
         if(page==0&&!hasMore) return "";
-        var filter=string.IsNullOrEmpty(query)?"":"&amp;q="+E(WebUtility.UrlEncode(query));
+        var filter=(string.IsNullOrEmpty(query)?"":"&amp;q="+E(WebUtility.UrlEncode(query)))+extra;
         var prev=page>0?$"<a rel=prev href='?page={page-1}{filter}'>Previous</a>":"";
         var next=hasMore?$"<a rel=next href='?page={page+1}{filter}'>Next</a>":"";
         return $"<nav class=pager aria-label=Pagination>{prev}<span>Page {page+1}</span>{next}</nav>";
