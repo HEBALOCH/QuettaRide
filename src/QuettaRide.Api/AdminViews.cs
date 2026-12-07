@@ -129,6 +129,9 @@ public static partial class AdminEndpoints
             var docsHtml = docs.Count==0 ? "" : "<div class=doc-links>"+string.Concat(docs.DistinctBy(d=>d.Kind).Take(6).Select(d=>$"<a href='/admin/doc/{d.Id}'>{E(d.Kind)}</a>"))+"</div>";
             var warn = missing.Count==0 ? "" : $"<p class=mini-warn>{E(string.Join(", ", missing))}</p>";
             rows.Append($"<tr><td>{E(x.Name)}{docsHtml}</td><td>{E(Blank(file.FatherName))}</td><td class=amount>{E(x.Phone)}</td><td class=amount>{E(ShowCnic(file.Cnic))}</td><td class=amount>{E(string.IsNullOrEmpty(x.r.Plate)?"—":x.r.Plate)}</td><td>{LicenceCell(file.LicenceTo)}</td><td class=pills>{services}</td><td>{E(PartnerTraining.Review(training[x.r.AccountId].FirstOrDefault()))}</td><td>{Badge(x.r.Review)}{(x.Enabled?"":" <span class='badge red'>Blocked</span>")}</td><td class=row-actions><a class='pill view' href='/admin/people/riders/{x.r.AccountId}'>View</a><a class='pill edit' href='/admin/rider-files?id={x.r.AccountId}'>Edit</a>"+
+                Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","approve")+Hidden("back","riders"),"Approve","row-review approve")+
+                Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","suspend")+Hidden("back","riders"),"Suspend","row-review hold")+
+                Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","block")+Hidden("back","riders"),"Block","row-review block")+
                 Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+"<label class=sr-only>Reason<input name=reason required maxlength=240 placeholder=Reason></label>","Save","row-review")+warn+"</td></tr>");
         }
         if(rows.Length>0)

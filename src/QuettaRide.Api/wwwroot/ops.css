@@ -571,6 +571,9 @@ html:not([data-ops-theme=dark]) .lead { font-size: .84rem; margin-top: .25rem; }
 .row-review { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin: 0; }
 .row-review input, .row-review select { width: auto; min-height: 28px; margin: 0; padding: .15rem .4rem; font-size: 12px; border-radius: 8px; }
 .row-review button { min-height: 28px; padding-inline: .55rem; }
+.row-review.approve button { background: #14804a; color: #fff; }
+.row-review.hold button { background: #d89a1a; color: #1f2937; }
+.row-review.block button { background: #b91c1c; color: #fff; }
 .doc-links { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .15rem; }
 .doc-links a { font-size: 11px; }
 .mini-warn { margin: .2rem 0 0; color: #9a3412; font-size: 11px; }

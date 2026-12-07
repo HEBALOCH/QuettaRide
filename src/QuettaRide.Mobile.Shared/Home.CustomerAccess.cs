@@ -170,6 +170,7 @@ public partial class Home
             sheet.Add(ScenicCaption(L("CNIC number", "شناختی کارڈ نمبر")));
             card = ScenicInput("XXXXX-XXXXXXX-X", "", Keyboard.Numeric, false, out var cardBox);
             card.MaxLength = 15;
+            MaskCnic(card);
             sheet.Add(cardBox);
             sheet.Add(ScenicCaption(L("Vehicle", "گاڑی")));
             vehicle = new Picker { Title = L("Vehicle", "گاڑی"), TextColor = C("#111827") };
@@ -307,6 +308,23 @@ public partial class Home
         else sheet.Add(ScenicLine(L("Connection settings", "کنکشن کی ترتیبات"), () => { showConnection = true; again(); return Task.CompletedTask; }));
     }
 
+    void MaskCnic(Entry entry)
+    {
+        var busy = false;
+        entry.TextChanged += (_, _) =>
+        {
+            if (busy) return;
+            var digits = new string((entry.Text ?? "").Where(char.IsDigit).Take(13).ToArray());
+            var text = digits.Length <= 5 ? digits
+                : digits.Length <= 12 ? digits[..5] + "-" + digits[5..]
+                : digits[..5] + "-" + digits[5..12] + "-" + digits[12..];
+            if ((entry.Text ?? "") == text) return;
+            busy = true;
+            entry.Text = text;
+            busy = false;
+        };
+    }
+
     void CustomerAccountDetails()
     {
         Start("accountdetails", L("Secure your account", "اپنا اکاؤنٹ محفوظ کریں"));
@@ -316,6 +334,7 @@ public partial class Home
         sheet.Add(ScenicCaption(L("CNIC number", "شناختی کارڈ نمبر")));
         var cnic = ScenicInput("XXXXX-XXXXXXX-X", "", Keyboard.Numeric, false, out var cnicBox);
         cnic.MaxLength = 15;
+        MaskCnic(cnic);
         sheet.Add(cnicBox);
         sheet.Add(ScenicCaption(L("Email", "ای میل")));
         var email = ScenicInput("name@example.com", "", Keyboard.Email, false, out var emailBox);
@@ -360,6 +379,7 @@ public partial class Home
         sheet.Add(ScenicCaption(L("CNIC number", "شناختی کارڈ نمبر")));
         var cnic = ScenicInput("XXXXX-XXXXXXX-X", "", Keyboard.Numeric, false, out var cnicBox);
         cnic.MaxLength = 15;
+        MaskCnic(cnic);
         sheet.Add(cnicBox);
         async Task Confirm()
         {

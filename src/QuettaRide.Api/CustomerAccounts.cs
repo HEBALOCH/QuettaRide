@@ -102,7 +102,9 @@ public sealed partial class Accounts
 
     async Task<IResult> PasswordLogin(CustomerLogin input)
     {
-        var credential = await CredentialFor(Rules.Phone(input.Phone)).SingleOrDefaultAsync();
+        var phone = Rules.Phone(input.Phone);
+        await RejectIfClosed(phone, "Customer");
+        var credential = await CredentialFor(phone).SingleOrDefaultAsync();
         if (credential == null || input.Password is not { Length: >= 8 and <= 128 } ||
             passwords.VerifyHashedPassword(credential, credential.PasswordHash, input.Password) == PasswordVerificationResult.Failed)
             throw new RuleError("Incorrect mobile number or password.", 401);
@@ -225,7 +227,9 @@ public sealed partial class Accounts
 
     async Task<IResult> PartnerLogin(CustomerLogin input)
     {
-        var credential = await CredentialFor(Rules.Phone(input.Phone), "Partner").SingleOrDefaultAsync();
+        var phone = Rules.Phone(input.Phone);
+        await RejectIfClosed(phone, "Partner");
+        var credential = await CredentialFor(phone, "Partner").SingleOrDefaultAsync();
         if (credential == null || input.Password is not { Length: >= 8 and <= 128 } ||
             passwords.VerifyHashedPassword(credential, credential.PasswordHash, input.Password) == PasswordVerificationResult.Failed)
             throw new RuleError("Incorrect mobile number or password.", 401);
@@ -243,12 +247,12 @@ public sealed partial class Accounts
         var email = EmailAddress(input.Email);
         var cnic = Digits(input.Cnic);
         if (cnic.Length != 13) throw new RuleError("Enter the 13 digits on your CNIC.", 400);
-        var account = new Account { Phone = phone, Role = "Partner", Name = Rules.Required(input.Name, 80) };
+        var account = new Account { Phone = phone, Role = "Partner", Name = string.IsNullOrWhiteSpace(input.Name) ? "Rider" : Rules.Required(input.Name, 80) };
         var plate = input.Plate?.Trim() ?? "";
         var rider = new Rider
         {
             AccountId = account.Id,
-            VehicleType = ServicePricing.Vehicle(string.IsNullOrWhiteSpace(input.Vehicle) ? "Bike" : input.Vehicle),
+            VehicleType = PartnerVehicle(input.Vehicle),
             Plate = plate.Length == 0 ? "" : Rules.Required(plate, 24),
             Review = "Pending",
             Approved = false
@@ -264,6 +268,26 @@ public sealed partial class Accounts
         files[account.Id.ToString()] = new RiderFile { Cnic = cnic, Email = email, Service = rider.VehicleType };
         SiteDesk.SaveRiders(files);
         return Results.Ok(Issue(account.Id));
+    }
+
+    async Task RejectIfClosed(string phone, string role)
+    {
+        var account = await db.Set<Account>().SingleOrDefaultAsync(a => a.Phone == phone && a.Role == role);
+        if (account is not { Enabled: false }) return;
+        var blocked = SiteDesk.Marks().TryGetValue(account.Id.ToString(), out var mark) && mark == "Blocked";
+        throw new RuleError(blocked
+            ? "This account is blocked. Call the Quetta Ride office."
+            : "This account is suspended. Call the Quetta Ride office.", 403);
+    }
+
+    static string PartnerVehicle(string? raw)
+    {
+        var value = raw?.Trim() ?? "";
+        if (value.Equals("Car AC", StringComparison.OrdinalIgnoreCase) || value.Equals("Car-AC", StringComparison.OrdinalIgnoreCase) || value.Equals("CarBusiness", StringComparison.OrdinalIgnoreCase))
+            return "CarBusiness";
+        if (value.Equals("Car-Eco", StringComparison.OrdinalIgnoreCase) || value.Equals("Car Eco", StringComparison.OrdinalIgnoreCase))
+            return "Car";
+        return ServicePricing.Vehicles.Contains(value) ? value : "Bike";
     }
 
     internal async Task SetPartnerPassword(Guid id, string password, string confirm, string? email, string? cnic)

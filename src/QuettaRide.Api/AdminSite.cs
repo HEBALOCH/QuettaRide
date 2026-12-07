@@ -105,6 +105,17 @@ public static class SiteDesk
     public static void SaveRiders(Dictionary<string, RiderFile> rows) =>
         File.WriteAllText(Path.Combine(Folder, "riders.json"), JsonSerializer.Serialize(rows, Json));
 
+    public static Dictionary<string, string> Marks()
+    {
+        Directory.CreateDirectory(Folder);
+        var path = Path.Combine(Folder, "marks.json");
+        if (!File.Exists(path)) return [];
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), Json) ?? [];
+    }
+
+    public static void SaveMarks(Dictionary<string, string> rows) =>
+        File.WriteAllText(Path.Combine(Folder, "marks.json"), JsonSerializer.Serialize(rows, Json));
+
     public static IResult Public(string? slug)
     {
         var book = Load();
@@ -125,7 +136,7 @@ public static class SiteDesk
               <a class=svc href='/downloads/QuettaRide-Customer.apk'><span class=van></span><b>Cargo van</b><small>heavy goods</small></a>
             </section>
             <section class=steps>
-              <span><i>1</i> Choose ride or delivery</span>
+              <span><i>1</i> Choose ride or parcel</span>
               <span><i>2</i> Track live in Quetta</span>
               <span><i>3</i> Safe arrival and easy pay</span>
             </section>
@@ -236,6 +247,7 @@ public static partial class AdminEndpoints
         admin.MapPost("/rider-files", SaveRiderFile);
         admin.MapGet("/rider-files/{id}/agreement", RiderAgreement);
         admin.MapPost("/riders/{id:guid}/remove", RemoveRider);
+        admin.MapPost("/standing", SetStanding);
     }
 
     static string Optional(string name, string label, string value, string type = "text") =>
@@ -379,9 +391,10 @@ public static partial class AdminEndpoints
     static async Task<IResult> RiderFiles(HttpContext ctx, RideDb db, IAntiforgery af, Guid? id, string? tab)
     {
         if (!StaffAccess.Has(ctx.User, "riders")) return Results.Forbid();
-        var riders = await db.Set<Account>().Where(a => a.Role == "Partner" && a.Enabled).OrderBy(a => a.Name).ToListAsync();
+        var riders = await db.Set<Account>().Where(a => a.Role == "Partner").OrderBy(a => a.Name).ToListAsync();
         var ids = riders.Select(a => a.Id).ToArray();
         var plates = await db.Set<Rider>().Where(r => ids.Contains(r.AccountId)).ToDictionaryAsync(r => r.AccountId);
+        riders = riders.Where(a => !plates.TryGetValue(a.Id, out var closed) || closed.Review != "Closed").ToList();
         var files = SiteDesk.Riders();
         int complete = 0, missing = 0, delivery = 0;
         foreach (var rider in riders)
@@ -414,17 +427,22 @@ public static partial class AdminEndpoints
             if (!show) continue;
             n++;
             plates.TryGetValue(rider.Id, out var ride);
+            var standing = !rider.Enabled ? (SiteDesk.Marks().TryGetValue(rider.Id.ToString(), out var mark) ? mark : "Suspended") : ride?.Review ?? "Pending";
             var service = string.IsNullOrWhiteSpace(file.Service) ? ride?.VehicleType ?? "" : file.Service;
             var pill = VehiclePill(string.IsNullOrWhiteSpace(service) ? "Bike" : service) + (file.AlsoDelivery ? " <span class='svc delivery'>Delivery</span>" : "");
             var bar = score == 100 ? "<span class=ready>100% ready</span>" : $"<span class=wait>{score}% incomplete</span>";
             var token = Token(ctx, af);
-            rows.Append($"<tr data-find='{E((rider.Name+" "+rider.Phone+" "+file.FatherName+" "+file.Cnic).ToLowerInvariant())}'><td>{n:00}</td><td><b>{E(rider.Name)}</b><br>{E(rider.Phone)}</td><td>{E(Blank(file.FatherName))}</td><td>{E(ShowCnic(file.Cnic))}</td><td class=pills>{pill}</td><td>{bar}</td><td class=row-actions><a class='pill view' href='/admin/rider-files?id={rider.Id}'>Open file</a><a class='pill edit' href='/admin/rider-files?id={rider.Id}'>Edit</a><a class='pill pdf' href='/admin/rider-files/{rider.Id}/agreement'>Agreement PDF</a>" +
+            string Act(string action, string label, string tone) =>
+                Form("/admin/standing", token, Hidden("id", rider.Id) + Hidden("action", action) + Hidden("back", "files"), label, "row-review " + tone);
+            rows.Append($"<tr data-find='{E((rider.Name+" "+rider.Phone+" "+file.FatherName+" "+file.Cnic+" "+standing).ToLowerInvariant())}'><td>{n:00}</td><td><b>{E(rider.Name)}</b><br>{E(rider.Phone)}</td><td>{E(Blank(file.FatherName))}</td><td>{E(ShowCnic(file.Cnic))}</td><td class=pills>{pill}</td><td>{bar}<br>{Badge(standing)}</td><td class=row-actions><a class='pill view' href='/admin/rider-files?id={rider.Id}'>Open file</a><a class='pill edit' href='/admin/rider-files?id={rider.Id}'>Edit</a><a class='pill pdf' href='/admin/rider-files/{rider.Id}/agreement'>Agreement PDF</a>" +
+                Act("approve", "Approve", "approve") + Act("suspend", "Suspend", "hold") + Act("block", "Block", "block") +
+                (rider.Enabled ? "" : Act("activate", "Activate", "approve")) +
                 Form($"/admin/riders/{rider.Id}/remove", token, "", "Delete", "row-review") + "</td></tr>");
         }
         var table = rows.Length == 0 ? Empty("No rider files", "Add a rider from rider management, or a rider can sign up in the rider app.") :
             "<div class=table-scroll><table class='desk-table file-table'><thead><tr><th>S.No</th><th>Rider name and phone</th><th>Father name</th><th>CNIC</th><th>Service and delivery</th><th>File completion</th><th>Actions</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
         var filter = "<div class=desk-tools><nav class=file-tabs>" + tabs + "</nav><label>Search<span><input id=filefind type=search placeholder='Name, mobile, CNIC' oninput=\"var q=this.value.toLowerCase();document.querySelectorAll('.file-table tbody tr').forEach(r=>r.hidden=!r.dataset.find.includes(q))\"></span></label><a class='action tone-teal' href='/admin/riders.pdf'>Export PDF</a></div>";
-        var body = new StringBuilder("<style>.file-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.8rem}.file-stats div{color:#fff;border-radius:.8rem;padding:.7rem .8rem}.file-stats b{font-size:1.4rem;display:block}.file-stats .blue{background:#2457c5}.file-stats .green{background:#14804a}.file-stats .gold{background:#d89a1a}.file-stats .purple{background:#6d28d9}.file-tabs{display:flex;gap:.4rem}.file-tabs a{text-decoration:none;color:#17324a;padding:.3rem .6rem;border-radius:999px}.file-tabs a[aria-current]{background:#17324a;color:#fff}.ready{color:#14804a;font-weight:700}.wait{color:#b45309;font-weight:700}.file-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}@media(max-width:900px){.file-stats,.file-grid{grid-template-columns:1fr 1fr}}</style>");
+        var body = new StringBuilder("<style>.file-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.8rem}.file-stats div{color:#fff;border-radius:.8rem;padding:.7rem .8rem}.file-stats b{font-size:1.4rem;display:block}.file-stats .blue{background:#2457c5}.file-stats .green{background:#14804a}.file-stats .gold{background:#d89a1a}.file-stats .purple{background:#6d28d9}.file-tabs{display:flex;gap:.4rem}.file-tabs a{text-decoration:none;color:#17324a;padding:.3rem .6rem;border-radius:999px}.file-tabs a[aria-current]{background:#17324a;color:#fff}.ready{color:#14804a;font-weight:700}.wait{color:#b45309;font-weight:700}.file-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}.row-review.approve button{background:#14804a;color:#fff}.row-review.hold button{background:#d89a1a;color:#1f2937}.row-review.block button{background:#b91c1c;color:#fff}@media(max-width:900px){.file-stats,.file-grid{grid-template-columns:1fr 1fr}}</style>");
         body.Append(cards).Append(filter).Append(table);
         if (id is Guid riderId && riders.FirstOrDefault(a => a.Id == riderId) is { } chosen)
         {
@@ -499,6 +517,56 @@ public static partial class AdminEndpoints
         await db.Set<CustomerCredential>().Where(c => c.AccountId == id).ExecuteDeleteAsync();
         Audit(db, ctx.User, "Removed rider", id.ToString(), "Sign-in closed from rider files");
         return Results.Redirect("/admin/rider-files");
+    }
+
+    static async Task<IResult> SetStanding(HttpContext ctx, RideDb db)
+    {
+        if (ctx.User.Identity?.IsAuthenticated != true) return Results.Forbid();
+        var form = await ctx.Request.ReadFormAsync();
+        if (!Guid.TryParse(form["id"], out var id)) throw new RuleError("Choose an account.", 400);
+        var account = await db.Set<Account>().FindAsync(id) ?? throw new RuleError("Account not found.", 404);
+        bool rider = account.Role == "Partner";
+        if (account.Role is not ("Partner" or "Customer")) throw new RuleError("Account not found.", 404);
+        if (rider && !StaffAccess.Has(ctx.User, "riders")) return Results.Forbid();
+        if (!rider && !StaffAccess.Has(ctx.User, "bookings")) return Results.Forbid();
+        var row = rider ? await db.Set<Rider>().SingleOrDefaultAsync(r => r.AccountId == id) : null;
+        var marks = SiteDesk.Marks();
+        var key = id.ToString();
+        var action = form["action"].ToString();
+        switch (action)
+        {
+            case "approve":
+                if (row == null) throw new RuleError("Only a rider can be approved.", 400);
+                account.Enabled = true;
+                row.Approved = true;
+                row.Review = "Approved";
+                marks.Remove(key);
+                break;
+            case "activate":
+                account.Enabled = true;
+                marks.Remove(key);
+                if (row != null && row.Review is "Suspended" or "Blocked")
+                    row.Review = row.Approved ? "Approved" : "Pending";
+                break;
+            case "suspend":
+                account.Enabled = false;
+                marks[key] = "Suspended";
+                if (row != null) { row.Online = false; row.Review = "Suspended"; }
+                await db.Set<Session>().Where(s => s.AccountId == id && !s.Revoked).ExecuteUpdateAsync(s => s.SetProperty(x => x.Revoked, true));
+                break;
+            case "block":
+                account.Enabled = false;
+                marks[key] = "Blocked";
+                if (row != null) { row.Online = false; row.Approved = false; row.Review = "Blocked"; }
+                await db.Set<Session>().Where(s => s.AccountId == id && !s.Revoked).ExecuteUpdateAsync(s => s.SetProperty(x => x.Revoked, true));
+                break;
+            default:
+                throw new RuleError("Unknown action.", 400);
+        }
+        SiteDesk.SaveMarks(marks);
+        Audit(db, ctx.User, action + " account", id.ToString(), account.Role);
+        var back = form["back"].ToString();
+        return Results.Redirect(back == "files" ? "/admin/rider-files" : back == "customers" ? "/admin/people/customers?q=" + Uri.EscapeDataString(account.Phone) : "/admin/riders");
     }
 
     static async Task<IResult> RiderAgreement(Guid id, HttpContext ctx, RideDb db)
