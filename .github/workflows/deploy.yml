@@ -53,10 +53,10 @@ jobs:
           echo "Checking the private test server"
           python3 tests/testing_release.py http://127.0.0.1:5291
       - name: Package verified image
-        if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.repository == 'HEBALOCH/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save "quetta-ride-api:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/quetta-ride-api.tar.gz"
       - uses: actions/upload-artifact@v4
-        if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.repository == 'HEBALOCH/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: verified-api
           path: ${{ runner.temp }}/quetta-ride-api.tar.gz
@@ -64,7 +64,7 @@ jobs:
 
   deploy:
     needs: verify
-    if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'HEBALOCH/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 28
@@ -115,7 +115,7 @@ jobs:
 
   android:
     needs: verify
-    if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[admin-only]')
+    if: github.repository == 'HEBALOCH/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[admin-only]')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 65

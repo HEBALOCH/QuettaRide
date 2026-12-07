@@ -77,6 +77,19 @@ public partial class Home
         return button;
     }
 
+    Button BookAction()
+    {
+        var label = service == "Parcel" ? L("Book parcel", "پارسل بک کریں") : L("Book ride", "سواری بک کریں");
+        var button = new Button
+        {
+            Text = label, FontAttributes = FontAttributes.Bold, TextTransform = TextTransform.None,
+            TextColor = Colors.White, BackgroundColor = C("#16A34A"), CornerRadius = 24,
+            HeightRequest = 48, Padding = new Thickness(18, 0)
+        };
+        button.Clicked += (_, _) => _ = Run(ConfirmBooking);
+        return button;
+    }
+
     View MapFill(JsonNode? from, JsonNode? to, Action<double, double>? picked = null, JsonNode? selected = null,
         string road = "", JsonNode? rider = null, string vehicle = "")
     {
@@ -169,7 +182,7 @@ public partial class Home
             row.Add(button, column, 0);
         }
         Chip("Ride", L("Ride", "سواری"), 0);
-        Chip("Parcel", L("Delivery", "ڈیلیوری"), 1);
+        Chip("Parcel", L("Parcel", "پارسل"), 1);
         return row;
     }
 
@@ -238,12 +251,12 @@ public partial class Home
         var art = new HorizontalStackLayout { Spacing = 2, HorizontalOptions = LayoutOptions.Center };
         art.Add(new Image { Source = service == "Parcel" ? "service_parcel" : "vehicle_car", HeightRequest = 40, WidthRequest = 54 });
         if (service != "Parcel") art.Add(new Image { Source = "vehicle_rickshaw", HeightRequest = 40, WidthRequest = 46 });
-        var word = new Label { Text = service == "Parcel" ? L("DELIVERY", "ڈیلیوری") : "RIDE", FontAttributes = FontAttributes.Bold, FontSize = 16, TextColor = C("#16A34A"), HorizontalTextAlignment = TextAlignment.Center };
+        var word = new Label { Text = service == "Parcel" ? L("Book parcel", "پارسل بک") : L("Book ride", "سواری بک"), FontAttributes = FontAttributes.Bold, FontSize = 14, TextColor = C("#16A34A"), HorizontalTextAlignment = TextAlignment.Center };
         var stack = new VerticalStackLayout { Spacing = 2, Padding = new Thickness(8, 8), Children = { art, word } };
         var ride = new Border
         {
             Content = stack, BackgroundColor = open ? C("#D8F8E6") : C("#E5E7EB"), StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 22 }, HorizontalOptions = LayoutOptions.Start, WidthRequest = 168, Margin = new Thickness(2, 0, 0, 4)
+            StrokeShape = new RoundRectangle { CornerRadius = 22 }, HorizontalOptions = LayoutOptions.Start, WidthRequest = 196, Margin = new Thickness(2, 0, 0, 4)
         };
         SemanticProperties.SetDescription(ride, word.Text);
         Tap(ride, async () =>
@@ -912,7 +925,7 @@ public partial class Home
             if (prices.TryGetValue(vehicle, out var price)) price.Text = Rupees(fare);
         }
         fareRow.Add(FareBand(estimate, PaintFare));
-        fareRow.Add(MintCheck(() => _ = Run(ConfirmBooking)));
+        fareRow.Add(BookAction());
         sheet.Add(fareRow);
         var accept = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
         accept.Add(auto);
@@ -980,7 +993,7 @@ public partial class Home
             return stack;
         }
         row.Add(Mode("Ride", L("Ride", "سواری")));
-        row.Add(Mode("Parcel", L("Delivery", "ترسیل")), 1, 0);
+        row.Add(Mode("Parcel", L("Parcel", "پارسل")), 1, 0);
         var pay = new Button
         {
             Text = PaymentLabel(chosenPayment) + "  ▾", TextTransform = TextTransform.None, CornerRadius = 18, HeightRequest = 36,

@@ -191,7 +191,7 @@ public static partial class AdminEndpoints
             "Searching" or "Open" or "Pending" => "gold",
             "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" or "Active" or "Gold" => "green",
             "Assigned" or "Arrived" or "InProgress" or "Silver" => "blue",
-            "Cancelled" or "Suspended" or "Rejected" => "red",
+            "Cancelled" or "Suspended" or "Rejected" or "Blocked" => "red",
             _ => "gray"
         };
         return $"<span class='badge {tone}'>{E(state)}</span>";

@@ -13,7 +13,7 @@ public static class ServiceControls
         new("Bonus","Partner bonus programs","Publication of new programs. Existing bonus awards remain payable.","Payments"),
         new("Ride","On-demand rides","New ride quotes and bookings.","Bookings"),
         new("Rental","Hourly rentals","New hourly rental quotes and bookings.","Bookings"),
-        new("Parcel","Delivery","New delivery quotes. A small parcel uses a bike. A larger one, such as two boxes, uses a rickshaw.","Bookings"),
+        new("Parcel","Parcel","New parcel quotes. A small parcel uses a bike. A larger one, such as two boxes, uses a rickshaw.","Bookings"),
         new("Shop","Local shopping","New shopping estimates and checkouts.","Bookings"),
         new("Bike","Bike","New bookings using bikes, including deliveries.","Vehicles"),
         new("Rickshaw","Rickshaw","New bookings using rickshaws.","Vehicles"),

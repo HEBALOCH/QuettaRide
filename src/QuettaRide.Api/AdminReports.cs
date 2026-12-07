@@ -160,10 +160,11 @@ public static partial class AdminEndpoints
                 int count=trip?.Trips??0; long spend=trip?.Spend??0;
                 creds.TryGetValue(a.Id,out var cred);
                 var tier=CustomerTier(count,spend,star?.Avg);
-                var access=a.Enabled?"false":"true";
                 var accessLabel=a.Enabled?"Suspend":"Activate";
-                return $"<tr><td class=amount>{a.Id.ToString()[..8]}</td><td><a href='/admin/people/customers/{a.Id}'>{E(a.Name)}</a></td><td class=amount>{E(a.Phone)}</td><td>{(cred?.Email==null?"—":"On file")}</td><td>{(cred?.Cnic==null?"—":"On file")}</td><td>{Badge(tier)}</td><td class=amount>{count}</td><td>{Badge(a.Enabled?"Active":"Suspended")}</td><td class=row-actions><a class='pill view' href='/admin/people/customers/{a.Id}'>View</a>"+
-                    Form($"/admin/people/customers/{a.Id}/access",token,Hidden("enabled",access),accessLabel,"row-review")+"</td></tr>";
+                var mark = !a.Enabled && SiteDesk.Marks().TryGetValue(a.Id.ToString(), out var saved) ? saved : a.Enabled ? "Active" : "Suspended";
+                return $"<tr><td class=amount>{a.Id.ToString()[..8]}</td><td><a href='/admin/people/customers/{a.Id}'>{E(a.Name)}</a></td><td class=amount>{E(a.Phone)}</td><td>{(cred?.Email==null?"—":"On file")}</td><td>{(cred?.Cnic==null?"—":"On file")}</td><td>{Badge(tier)}</td><td class=amount>{count}</td><td>{Badge(mark)}</td><td class=row-actions><a class='pill view' href='/admin/people/customers/{a.Id}'>View</a>"+
+                    Form($"/admin/standing",token,Hidden("id",a.Id)+Hidden("action",a.Enabled?"suspend":"activate")+Hidden("back","customers"),accessLabel,"row-review hold")+
+                    Form($"/admin/standing",token,Hidden("id",a.Id)+Hidden("action","block")+Hidden("back","customers"),"Block","row-review block")+"</td></tr>";
             }));
             table=rows.Length==0?Empty("No customers found","Registered customers appear here."):"<div class=table-scroll><table class=desk-table><thead><tr><th>ID</th><th>Name</th><th>Mobile</th><th>Email</th><th>CNIC</th><th>Rank</th><th>Rides</th><th>Status</th><th>Actions</th></tr></thead><tbody>"+rows+"</tbody></table></div><p class=field-hint>Rank follows completed rides, spend and stars. Gold is the highest, then Silver, then Regular. Suspend blocks sign-in. The account stays so ride history is kept.</p>";
         }
@@ -216,10 +217,14 @@ public static partial class AdminEndpoints
         var token=Token(ctx,af);
         if(!rider)
             b.Append(Panel("Account",Badge(person.Enabled?"Active":"Suspended")+
-                Form($"/admin/people/customers/{id}/access",token,Hidden("enabled",person.Enabled?"false":"true"),person.Enabled?"Suspend":"Activate")+
+                Form($"/admin/standing",token,Hidden("id",id)+Hidden("action",person.Enabled?"suspend":"activate")+Hidden("back","customers"),person.Enabled?"Suspend":"Activate","row-review hold")+
+                Form($"/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","customers"),"Block","row-review block")+
                 Form($"/admin/people/customers/{id}/password",token,Input("password","New password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password")+Input("confirm","Confirm new password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password"),"Reset password")+
                 "<p class=field-hint>Rank is Gold, Silver or Regular from completed rides, spend and stars. Reset password works after the customer has created a password. Suspending keeps the ride history and blocks sign-in.</p>"));
-        else b.Append($"<p><a class='pill edit' href='/admin/rider-files?id={id}'>Edit rider file</a> <a class='pill view' href='/admin/riders?q={Uri.EscapeDataString(person.Name)}'>Open in rider desk</a></p>");
+        else b.Append("<p><a class='pill edit' href='/admin/rider-files?id="+id+"'>Edit rider file</a> <a class='pill view' href='/admin/riders?q="+Uri.EscapeDataString(person.Name)+"'>Open in rider desk</a></p>"+
+            Form("/admin/standing",token,Hidden("id",id)+Hidden("action","approve")+Hidden("back","riders"),"Approve","row-review approve")+
+            Form("/admin/standing",token,Hidden("id",id)+Hidden("action","suspend")+Hidden("back","riders"),"Suspend","row-review hold")+
+            Form("/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","riders"),"Block","row-review block"));
         if(rider){
             var offers=db.Set<Offer>().Where(o=>o.RiderId==id && o.State!="Pending" && o.State!="Cancelled");
             int total=await offers.CountAsync();
