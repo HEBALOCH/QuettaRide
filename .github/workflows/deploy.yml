@@ -67,7 +67,7 @@ jobs:
     if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 28
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -98,9 +98,9 @@ jobs:
           dir="quetta-ride/releases/$GITHUB_SHA"
           "${remote[@]}" "umask 077; mkdir -p '$dir'"
           tar -C deploy -czf - . | "${remote[@]}" "tar -xzf - -C '$dir'"
-          echo "Copying the verified image to the VPS"
           local_bytes=$(wc -c < "$RUNNER_TEMP/quetta-ride-api.tar.gz")
-          "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'" < "$RUNNER_TEMP/quetta-ride-api.tar.gz"
+          echo "Copying the verified image to the VPS ($local_bytes bytes)"
+          dd if="$RUNNER_TEMP/quetta-ride-api.tar.gz" bs=1M status=progress | "${remote[@]}" "umask 077; cat > '$dir/api.tar.gz.tmp' && mv -f '$dir/api.tar.gz.tmp' '$dir/api.tar.gz'"
           remote_bytes=$("${remote[@]}" "wc -c < '$dir/api.tar.gz'")
           [[ "$local_bytes" == "$remote_bytes" ]] || { echo "Image copy is short ($remote_bytes of $local_bytes)."; exit 1; }
           "${remote[@]}" "bash '$dir/load-image.sh'"
