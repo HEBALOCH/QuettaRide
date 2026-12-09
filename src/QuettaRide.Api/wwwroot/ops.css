@@ -588,10 +588,17 @@ html:not([data-ops-theme=dark]) .lead { font-size: .84rem; margin-top: .25rem; }
 .wp-pages a[aria-current=page] { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
 .composer textarea.rich { min-height: 68vh; font-size: 15px; }
 .composer-form textarea { min-height: 68vh; }
+.file-docs tr.missing td { background: #fef2f2; }
+.file-docs .miss, label.missing .miss { color: #b91c1c; font-weight: 800; }
+label.missing input { border-color: #f87171; background: #fff5f5; }
+.req-grid { display: flex; flex-wrap: wrap; gap: .45rem .9rem; margin: .4rem 0 .6rem; }
+.req-grid label { display: flex; align-items: center; gap: .35rem; font-size: 12.5px; }
 @media (max-width: 900px) {
   .desk-stats { grid-template-columns: 1fr 1fr; }
   .wp-desk { grid-template-columns: 1fr; }
   .global-search { display: none; }
+  .ops-bar { flex-wrap: wrap; }
 }
+
 
 

@@ -67,7 +67,7 @@ jobs:
     if: github.repository == 'sarpadi300/QuettaRide' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 28
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
