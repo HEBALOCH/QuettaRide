@@ -341,8 +341,8 @@ public static partial class AdminEndpoints
             Check("enforce", "Block rides outside the marked service area. Leave this off while you are on trial.", book.EnforceAreas) +
             Slide(1) + Slide(2) + Slide(3);
         var preview = page.Home ? "/" : "/p/" + Uri.EscapeDataString(page.Slug);
-        return ConsolePage(ctx, "Public pages", "Write the public site here. The box supports headings, fonts, sizes, colours, lists, links, tables and images.",
-            "<style>.wp-desk{display:grid;grid-template-columns:280px 1fr;gap:.8rem;align-items:start}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.slug{display:flex;align-items:center;gap:.3rem}.slug b{font-weight:600;color:#5c7080}.switch{display:flex;align-items:center;justify-content:space-between}@media(max-width:900px){.wp-desk,.editor-grid{grid-template-columns:1fr}}</style>" +
+        return ConsolePage(ctx, "Manage Public Website Pages", "Write the public site here. The box supports headings, fonts, sizes, colours, lists, links, tables and images.",
+            "<p class=crumb>Configuration / Public pages</p><style>.wp-desk{display:grid;grid-template-columns:280px 1fr;gap:.8rem;align-items:start}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.slug{display:flex;align-items:center;gap:.3rem}.slug b{font-weight:600;color:#5c7080}.switch{display:flex;align-items:center;justify-content:space-between}@media(max-width:900px){.wp-desk,.editor-grid{grid-template-columns:1fr}}</style>" +
             "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div class=panel>" +
             Form("/admin/site", Token(ctx, af), fields, "Save and publish page", "composer-form") +
             $"<p><a class=action href='{preview}' target=_blank rel=noopener>Preview page</a></p>" + editor +
