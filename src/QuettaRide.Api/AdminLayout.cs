@@ -102,7 +102,7 @@ public static partial class AdminEndpoints
               <button type="button" id="rail-toggle" aria-controls="ops-rail" aria-expanded="true" aria-label="Toggle navigation" title="Toggle navigation"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
               <a class="ops-brand" href="/admin">{Brand}</a>
               <form class="global-search" method="get" action="/admin/find" role="search">
-                <label><span class="sr-only">Global search</span><span>{Icon("search")}<input type="search" name="q" placeholder="Global Search" aria-label="Search customers, riders and rides"></span></label>
+                <label><span class="sr-only">Global search</span><span>{Icon("search")}<input type="search" name="q" placeholder="Global Search (Name, CNIC, Phone, Reg No.)" aria-label="Search customers, riders and rides"></span></label>
               </form>
               <div class="ops-tools">
                 <div class="account-menu">
@@ -128,7 +128,7 @@ public static partial class AdminEndpoints
                 <nav class="navigation" aria-label="Operations">{nav}</nav>
               </aside>
               <script src="/admin-shell.js"></script>
-              <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div>{action}</header>{body}</main>
+              <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div><div class="heading-tools">{action}<button type="button" class="tone-ghost" onclick="window.print()">Print report</button></div></header>{body}</main>
             </div>
             <script src="/fast-table.js"></script>
             """,status);
