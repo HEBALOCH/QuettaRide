@@ -84,12 +84,8 @@ public partial class Home
             amount.Text = "Rs. " + (current / 100m).ToString("0.##");
             long up = current + step;
             long down = current - step;
-            higher.Text = Allowed(up)
-                ? (up / 100m).ToString("0.##") + "   " + L("faster pickup", "جلدی پک اپ")
-                : L("Top fare", "زیادہ سے زیادہ کرایہ");
-            lower.Text = Allowed(down)
-                ? (down / 100m).ToString("0.##") + "   " + L("longer wait", "زیادہ انتظار")
-                : L("Lowest fare", "کم سے کم کرایہ");
+            higher.Text = Allowed(up) ? "+5" : L("Top fare", "زیادہ سے زیادہ کرایہ");
+            lower.Text = Allowed(down) ? "−5" : L("Lowest fare", "کم سے کم کرایہ");
             higher.IsEnabled = Allowed(up);
             lower.IsEnabled = Allowed(down);
             higher.Opacity = higher.IsEnabled ? 1 : .4;

@@ -423,7 +423,10 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var agreement=await db.Set<TripArrangement>().FindAsync(t.Id);
         var terms=await db.Set<TripPaymentTerms>().FindAsync(t.Id);
         bool activeContact=Rules.Assigned(t.State);
-        return new{initialFare=q.Fare-(FareBasis.Read(q)?.CustomerAdjustmentPaisa??0),fareVersion=agreement?.Version??0,
+        int viewers = t.State=="Searching" && viewer==t.CustomerId
+            ? await db.Set<Offer>().CountAsync(o => o.TripId==t.Id && (o.State=="Pending" || o.State=="Seen"))
+            : 0;
+        return new{initialFare=q.Fare-(FareBasis.Read(q)?.CustomerAdjustmentPaisa??0),fareVersion=agreement?.Version??0,viewers,
           tripAmount=t.State is "Cancelled" or "NoRiderFound"?0:q.Fare, paymentChoice=agreement?.PaymentChoice??"Cash",
           manualPayment=terms==null?null:new{terms.Method,terms.Ready,receiver=t.State=="InProgress"&&terms.Ready?terms.Receiver:null},
           passengerName=(activeContact||viewer==t.CustomerId)?agreement?.PassengerName:null,

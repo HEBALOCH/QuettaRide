@@ -213,7 +213,9 @@ public static partial class AdminEndpoints
         int count=await done.CountAsync();
         var stars=rider?await (from r in db.Set<Rating>() join t in db.Set<Trip>() on r.TripId equals t.Id where t.RiderId==id select (double?)r.Stars).AverageAsync():
             await (from r in db.Set<CustomerRating>() join t in db.Set<Trip>() on r.TripId equals t.Id where t.CustomerId==id select (double?)r.Stars).AverageAsync();
-        var b=new StringBuilder($"<p>{E(person.Phone)} · {count} completed rides · Rating {stars?.ToString("0.0")??"Unrated"}</p>");
+        var initials=string.Concat(person.Name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p=>char.ToUpperInvariant(p[0])));
+        if(initials.Length==0) initials="QR";
+        var b=new StringBuilder($"<section class=profile-hero><div class=avatar aria-hidden=true>{E(initials)}</div><div><h2>{E(person.Name)}</h2><p>{E(person.Phone)} · {count} completed rides · Rating {(stars is null?"Unrated":stars.Value.ToString("0.0"))}</p></div></section>");
         var token=Token(ctx,af);
         if(!rider)
             b.Append(Panel("Account",Badge(person.Enabled?"Active":"Suspended")+

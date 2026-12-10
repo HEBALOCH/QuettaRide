@@ -49,6 +49,12 @@ public static partial class AdminEndpoints
         if(Can("features"))
             Metric("Services paused",await db.Set<ServiceSwitch>().CountAsync(x=>!x.Enabled),"settings","amber","/admin/features?state=off");
         var body = new StringBuilder();
+        if(Can("support"))
+        {
+            var safety = await (from i in db.Set<IncidentDetail>() join t in db.Set<Ticket>() on i.TicketId equals t.Id where t.Status=="Open" select i.TicketId).CountAsync();
+            if(safety>0)
+                body.Append($"<a class=safety-alert href='/admin/support'><strong>{safety} safety report{(safety==1?"":"s")}</strong><span>Open now. A complaint or incident is waiting.</span></a>");
+        }
         body.Append(await DeskStats(ctx,db));
         if(metrics.Length>0) body.Append("<dl class=metrics>"+metrics+"</dl>");
         var links = StaffAccess.Modules.Where(m=>Can(m.Code)).DistinctBy(m=>m.Url)
@@ -200,10 +206,11 @@ public static partial class AdminEndpoints
             foreach(var f in group)
             {
                 var row=rows[f.Code];
-                var label=row.Enabled?"On":"Off";
-                cards.Append($"<div class='switch-row {(row.Enabled?"is-on":"is-off")}'><div><strong>{E(f.Name)}</strong><p>{E(f.Scope)}</p></div><span class='lamp {(row.Enabled?"on":"off")}'><i></i>{label}</span>"+
+                var art = f.Code switch { "Bike"=>"vehicle-bike.svg", "Rickshaw"=>"vehicle-rick.svg", "Car"=>"vehicle-car.svg", "CarBusiness"=>"vehicle-car.svg", "Cargo"=>"vehicle-van.svg", _=>"" };
+                var picture = art=="" ? "" : $"<img class=svc-art src='/{art}' alt=''>";
+                cards.Append($"<div class='switch-card {(row.Enabled?"is-on":"is-off")}'>{picture}<div><strong>{E(f.Name)}</strong><p>{E(f.Scope)}</p></div><span class='lamp {(row.Enabled?"on":"off")}'><i></i>{(row.Enabled?"Active":"Off")}</span>"+
                     Form("/admin/features/"+f.Code,token,Hidden("state",state)+Hidden("version",row.Version)+Hidden("enabled",row.Enabled?"false":"true"),
-                        (row.Enabled?"Turn off":"Turn on")+" "+f.Name,"switch-action")+"</div>");
+                        row.Enabled?"Turn off":"Turn on","switch-action")+"</div>");
             }
             body.Append(Panel(group.Key,cards.ToString()));
         }

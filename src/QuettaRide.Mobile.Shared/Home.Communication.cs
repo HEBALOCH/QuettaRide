@@ -57,8 +57,35 @@ public partial class Home
     async Task OpenChat(string id)
     {
         Start("chat",L("Ride chat","سفر کی چیٹ"));
+        if (Body.Count > 0) Body.RemoveAt(0);
         if(chatId!=id){chatPendingText=chatOperation="";}
         chatId=id;chatFingerprint="";
+        var bar = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) }, Margin = new Thickness(0, 0, 0, 8) };
+        var min = new Button { Text = "–", FontSize = 22, WidthRequest = 44, HeightRequest = 40, BackgroundColor = Colors.Transparent };
+        var close = new Button { Text = "✕", FontSize = 18, WidthRequest = 44, HeightRequest = 40, BackgroundColor = Colors.Transparent, TextColor = C("#EF4444") };
+        min.Clicked += (_, _) => { if (chatRows != null) chatRows.IsVisible = !chatRows.IsVisible; };
+        close.Clicked += (_, _) => _ = Run(() => Details(id));
+        bar.Add(new Label { Text = L("Ride chat", "سفر کی چیٹ"), FontSize = 22, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center });
+        bar.Add(min, 1, 0);
+        bar.Add(close, 2, 0);
+        Body.Insert(0, bar);
+        var phone = "";
+        try { phone = (await api.Call((Partner ? "partner" : "customer") + "/trips/" + id)).Str("contact"); } catch (Exception) { }
+        if (phone.Length > 0)
+        {
+            var calls = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) }, ColumnSpacing = 8 };
+            var dial = new Button { Text = L("Call", "کال"), BackgroundColor = C("#16A34A"), TextColor = Colors.White, CornerRadius = 12 };
+            var whats = new Button { Text = "WhatsApp", BackgroundColor = C("#25D366"), TextColor = Colors.White, CornerRadius = 12 };
+            dial.Clicked += (_, _) => _ = Run(() => Dial(phone));
+            whats.Clicked += (_, _) => _ = Run(async () =>
+            {
+                var digits = new string(phone.Where(char.IsDigit).ToArray());
+                if (!await Launcher.Default.TryOpenAsync(new Uri("https://wa.me/" + digits))) await Dial(phone);
+            });
+            calls.Add(dial);
+            calls.Add(whats, 1, 0);
+            Body.Insert(1, calls);
+        }
         chatRows=new VerticalStackLayout{Spacing=8};Body.Add(chatRows);
         chatInput=Field(L("Message","پیغام"),chatPendingText);chatInput.MaxLength=500;
         chatInput.TextChanged+=(_,e)=>{var text=e.NewTextValue??"";if(text!=chatPendingText){chatOperation="";chatPendingText=text;}};
@@ -68,7 +95,7 @@ public partial class Home
             await api.Call("trips/"+id+"/chat",new{operation=chatOperation,text=message});
             chatInput.Text="";chatOperation=chatPendingText="";await RefreshChat();
         });
-        Back(()=>Details(id));await RefreshChat();
+        await RefreshChat();
     }
     async Task RefreshChat()
     {
