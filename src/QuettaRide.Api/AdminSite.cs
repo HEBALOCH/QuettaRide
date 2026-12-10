@@ -141,10 +141,10 @@ public static class SiteDesk
         if (intro.Length == 0) intro = System.Net.WebUtility.HtmlEncode(book.Header);
         var homeBand = page.Home ? $$"""
             <section class=services>
-              <a class="pick bike" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-bike.svg' alt='' width='140' height='84'><b>Bike</b><small>[fast rides & parcels]</small><i class=chev>›</i></a>
-              <a class="pick rick" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-rick.svg' alt='' width='140' height='84'><b>Rickshaw</b><small>[city travel & delivery]</small><i class=chev>›</i></a>
-              <a class="pick car" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-car.svg' alt='' width='140' height='84'><b>Car</b><small>[comfortable rides]</small><i class=chev></i><i class=tick>✓</i></a>
-              <a class="pick van" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-van.svg' alt='' width='140' height='84'><b>Cargo Van</b><small>[heavy goods]</small><i class=chev>›</i></a>
+              <a class="pick bike" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-bike.png' alt=''><b>Bike</b><small>[fast rides & parcels]</small><i class=chev>›</i></a>
+              <a class="pick rick" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-rick.png' alt=''><b>Rickshaw</b><small>[city travel & delivery]</small><i class=chev>›</i></a>
+              <a class="pick car" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-eco.png' alt=''><b>Car</b><small>[comfortable rides]</small><i class=tick>✓</i></a>
+              <a class="pick van" href='/downloads/QuettaRide-Customer.apk'><img src='/vehicle-van.png' alt=''><b>Cargo Van</b><small>[heavy goods]</small><i class=chev>›</i></a>
             </section>
             <section class=steps>
               <span><i>1</i> Choose ride or parcel</span>
@@ -171,12 +171,12 @@ public static class SiteDesk
             .actions{display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap}
             .actions a{color:#fff;text-decoration:none;border-radius:999px;padding:.55rem 1rem;font-weight:750}
             .get{background:#1f8a4d}.call{background:#2457c5}
-            .services{width:min(980px,94vw);margin:1rem auto;display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem}
-            .pick{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;text-decoration:none;color:#14324a;border-radius:1.15rem;padding:1rem .7rem 1.15rem;min-height:168px;box-shadow:0 10px 24px #12345c18;border:1px solid #ffffffcc}
-            .pick img{width:min(140px,70%);height:auto;display:block}
-            .pick b{display:block;margin-top:.15rem;font-size:1.15rem}
-            .pick small{color:#3f6b4e;font-weight:700}
-            .pick.bike{background:#f4fbf6}.pick.rick{background:#fbf8e6}.pick.car{background:#fdecee}.pick.van{background:#f3fbf8}
+            .services{width:min(640px,94vw);margin:1rem auto;display:grid;grid-template-columns:1fr;gap:.8rem}
+            .pick{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;text-decoration:none;color:#14324a;border-radius:1.25rem;padding:1.15rem 1rem 1.25rem;min-height:168px;box-shadow:0 10px 24px #12345c18;border:1px solid #ffffffcc}
+            .pick img{width:min(220px,70%);height:96px;object-fit:contain;display:block}
+            .pick b{display:block;margin-top:.35rem;font-size:1.35rem}
+            .pick small{color:#3f6b4e;font-weight:750}
+            .pick.bike{background:#f3faf4}.pick.rick{background:#fbf8e8}.pick.car{background:#fde8ea;color:#7f1d1d}.pick.car small{color:#9f1239}.pick.van{background:#f3fbf8}
             .chev{position:absolute;right:.75rem;top:46%;color:#9aa8b5;font-style:normal;font-size:1.5rem;font-weight:500}
             .tick{position:absolute;right:.7rem;top:42%;width:1.45rem;height:1.45rem;border-radius:50%;background:#ef4444;color:#fff;display:grid;place-items:center;font-style:normal;font-size:.85rem}
             .menu-btn{display:none;border:0;background:#fff;border-radius:999px;padding:.4rem .75rem;font-weight:800;color:#1d3c4f}

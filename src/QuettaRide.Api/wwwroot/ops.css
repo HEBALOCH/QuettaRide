@@ -647,7 +647,16 @@ label.missing input { border-color: #f87171; background: #fff5f5; }
 .trip-top, .trip-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
 .trip-map { width: 100%; height: 420px; border: 0; border-radius: 12px; margin-top: .6rem; background: #e8eef5; }
 .switch-card { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto auto; gap: .8rem; align-items: center; background: #fff; border: 1px solid #e6ebf2; border-radius: 14px; padding: .7rem .8rem; margin: .45rem 0; }
-.svc-art { width: 64px; height: 42px; object-fit: contain; }
+.svc-art { width: 72px; height: 48px; object-fit: contain; }
+.svc-head { display: flex; justify-content: space-between; gap: .8rem; align-items: center; margin-bottom: .6rem; }
+.svc-head h2 { margin: 0; }
+.svc-head p { margin: .15rem 0 0; color: #64748b; font-size: 13px; }
+.switch-action button { width: 46px; height: 26px; border: 0; border-radius: 999px; background: #e5e7eb; color: transparent; font-size: 0; position: relative; padding: 0; }
+.svc-row.is-on .switch-action button { background: #22c55e; }
+.switch-action button::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.svc-row.is-on .switch-action button::after { left: 23px; }
+.switch-delete { margin: 0; }
+.switch-delete button { margin: 0; background: #fff; color: #dc2626; border: 1px solid #fecaca; border-radius: 10px; padding: .35rem .7rem; font-weight: 750; }
 .safety-alert { display: flex; gap: .8rem; align-items: center; margin: 0 0 .8rem; padding: .75rem 1rem; border-radius: 12px; background: #fef2f2; color: #991b1b; text-decoration: none; border: 1px solid #fecaca; }
 .safety-alert strong { background: #dc2626; color: #fff; border-radius: 999px; padding: .15rem .55rem; }
 .row-actions { min-width: 11rem; }
