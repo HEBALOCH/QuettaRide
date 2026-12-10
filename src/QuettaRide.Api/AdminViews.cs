@@ -17,7 +17,7 @@ public static partial class AdminEndpoints
                   join a in db.Set<Account>() on t.CustomerId equals a.Id
                   where search==""||a.Name.Contains(search)||j.Pickup.Contains(search)||j.Destination.Contains(search)||t.State==search
                   orderby t.Created descending,t.Id
-                  select new{t.Id,t.State,t.Created,j.Pickup,j.Destination,j.Fare,a.Name};
+                  select new{t.Id,t.State,t.Created,t.RiderId,j.Pickup,j.Destination,j.Fare,Customer=a.Name,CustomerId=a.Id};
         var scope=ctx.Request.Path.Value!.Split('/').Last();
         var filtered=query.AsQueryable();
         if(scope=="live")filtered=filtered.Where(x=>x.State=="Assigned" || x.State=="Arrived" || x.State=="InProgress");
@@ -36,8 +36,8 @@ public static partial class AdminEndpoints
             Stat("Available GPS signals",online,"signal","mint")+(StaffAccess.Has(ctx.User,"support")?Stat("Open support cases",open,"support","blue"):"")+"</dl>";
         var list=rows.Count==0
             ? Empty(search==""?"No bookings yet":"No matching bookings",search==""?"Bookings appear here when customers request a ride.":"Try a different customer, route or status.")
-            : "<div class=table-scroll role=region aria-label=Bookings tabindex=0><table><caption class=sr-only>Bookings, newest first</caption><thead><tr><th scope=col>Route</th><th scope=col>Customer</th><th scope=col>Status</th><th scope=col>Fare</th><th scope=col>Quetta time</th></tr></thead><tbody>"+
-              string.Concat(rows.Take(40).Select(x=>$"<tr><td><a class=route href='/admin/trip/{x.Id}'><span>{E(x.Pickup)}</span><span>{E(x.Destination)}</span></a></td><td>{E(x.Name)}</td><td>{Badge(x.State)}</td><td class=amount>{Rules.Pkr(x.Fare)}</td><td>{Time(x.Created)}</td></tr>"))+"</tbody></table></div>";
+            : "<div class=table-scroll role=region aria-label=Bookings tabindex=0><table><caption class=sr-only>Bookings, newest first</caption><thead><tr><th scope=col>Route</th><th scope=col>Customer</th><th scope=col>Rider</th><th scope=col>Status</th><th scope=col>Fare</th><th scope=col>Quetta time</th></tr></thead><tbody>"+
+              string.Concat(rows.Take(40).Select(x=>$"<tr><td><a class=route href='/admin/trip/{x.Id}'><span>{E(x.Pickup)}</span><span>{E(x.Destination)}</span></a></td><td><a href='/admin/people/customers/{x.CustomerId}'>{E(x.Customer)}</a></td><td>{(x.RiderId==null?"Unassigned":$"<a href='/admin/people/riders/{x.RiderId}'>Open rider</a>")}</td><td>{Badge(x.State)}</td><td class=amount>{Rules.Pkr(x.Fare)}</td><td>{Time(x.Created)}</td></tr>"))+"</tbody></table></div>";
         return ConsolePage(ctx,"Ride operations","Monitor dispatch and open a booking to view its timeline.",
             stats+Panel("Bookings",Search("Search bookings",search,"Customer, route or status")+list+Pager(index,rows.Count>40,search)));
     }
@@ -48,6 +48,19 @@ public static partial class AdminEndpoints
         var quote=(await db.Set<Quote>().FindAsync(trip.QuoteId))!;
         var events=await db.Set<TripEvent>().Where(x=>x.TripId==id).OrderBy(x=>x.At).ToListAsync();
         var assigned=trip.RiderId is Guid rider?await db.Set<Account>().FindAsync(rider):null;
+        Position? fix=null;
+        if(trip.RiderId is Guid riderId && trip.State is "Assigned" or "Arrived" or "InProgress")
+            fix=await db.Set<Position>().AsNoTracking().FirstOrDefaultAsync(p=>p.RiderId==riderId && !p.Suspect);
+        var inv=CultureInfo.InvariantCulture;
+        var hash=$"pickLat={quote.PickLat.ToString(inv)}&pickLng={quote.PickLng.ToString(inv)}&dropLat={quote.DropLat.ToString(inv)}&dropLng={quote.DropLng.ToString(inv)}";
+        if(fix!=null) hash+=$"&riderLat={fix.Lat.ToString(inv)}&riderLng={fix.Lng.ToString(inv)}";
+        var maps=$"https://www.google.com/maps/dir/?api=1&origin={quote.PickLat.ToString(inv)},{quote.PickLng.ToString(inv)}&destination={quote.DropLat.ToString(inv)},{quote.DropLng.ToString(inv)}&travelmode={(quote.VehicleType=="Bike"?"two-wheeler":"driving")}";
+        var minutes=Math.Max(1,(int)Math.Ceiling(quote.Seconds/60d));
+        var km=(quote.Metres/1000d).ToString("0.0",inv);
+        var live=trip.State is "Assigned" or "Arrived" or "InProgress";
+        var mapCard=$"<section class=trip-board><div class=trip-top><div><strong>Trip ID</strong> <span>#{trip.Id.ToString()[..8]}</span> {Badge(trip.State)} {(live?"<span class='badge green'>Live tracking</span>":"")}</div><div class=trip-actions><a class=action href='{maps}' target=_blank rel=noopener>Open in Google Maps</a><a class=action href='/admin/dispatch'>All bookings</a></div></div>"+
+            $"<p class=lead>{E(quote.Pickup)} → {E(quote.Destination)}</p><p class=muted>ETA about {minutes} min · {km} km · {E(quote.Provider)}{(assigned==null?"":" · "+E(assigned.Name))}</p>"+
+            $"<iframe class=trip-map title='Live ride map' src='/map#{hash}'></iframe></section>";
         var selection=trip.CustomerChooses?Fact("Rider selection","Customer chooses"):"";
         if(assigned!=null)selection+=Fact("Assigned rider",assigned.Name);
         var token=Token(ctx,af);
@@ -55,7 +68,7 @@ public static partial class AdminEndpoints
                   "<dl class=facts>"+Fact("Service",quote.ServiceType)+Fact("Vehicle",quote.VehicleType)+selection+(quote.RentalHours>0?Fact("Rental",quote.RentalHours+" hours at "+Rules.Pkr(quote.HourlyRatePaisa)+" per hour"):"")+Fact("Quoted fare",Rules.Pkr(quote.Fare))+Fact("Routing provider",quote.Provider)+(trip.Note.Length>0?Fact(trip.Note.StartsWith("Stops:",StringComparison.Ordinal)?"Stops":"Pickup note",trip.Note):"")+Fact("Requested (Quetta time)",Time(trip.Created))+"</dl>";
         var timeline=events.Count==0?Empty("No events yet","Ride updates will appear here."):
             "<ol class=timeline>"+string.Concat(events.Select(x=>$"<li><small>{Time(x.At)}</small><strong>{E(x.Kind)}</strong><p>{E(x.Detail)}</p></li>"))+"</ol>";
-        var body=new StringBuilder("<section class=panel>"+route+"</section>"+Panel("Activity",timeline));
+        var body=new StringBuilder(mapCard+"<section class=panel>"+route+"</section>"+Panel("Activity",timeline));
         if(StaffAccess.Has(ctx.User,"dispatch")&&trip.State is "Searching" or "Assigned" or "Arrived")
         {
             var choices=await rides.DispatchChoices(trip);
