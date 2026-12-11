@@ -96,7 +96,7 @@ public static partial class AdminEndpoints
             var midnight = DateTime.UtcNow.AddHours(5).Date.AddHours(-5);
             var revenue = await (from t in db.Set<Trip>() join q in db.Set<Quote>() on t.QuoteId equals q.Id
                                  where t.State=="Completed" && t.Completed!=null && t.Completed>=midnight select (long?)q.Fare).SumAsync() ?? 0;
-            Card("Daily revenue",Rules.Pkr(revenue),"finance","mint","/admin/reports");
+            Card("Daily revenue",Rules.Pkr(revenue),"finance","teal","/admin/reports");
         }
         cards.Append("</dl>");
         return cards.ToString();
@@ -199,6 +199,8 @@ public static partial class AdminEndpoints
         if(ServiceControls.Features.FirstOrDefault(f=>f.Code==saved) is {} updated)
             body.Append($"<p role=status class=feedback>{E(updated.Name)} settings saved.</p>");
         body.Append("<p class=note-banner>Service switch changes automatically sync across Fares, Rider Registration, and the Customer Mobile App.</p>");
+        body.Append("<nav class=filter-tabs aria-label='Service status'>"+Filter("all","All",ServiceControls.Features.Length)+
+            Filter("on","On",active)+Filter("off","Off",ServiceControls.Features.Length-active)+"</nav>");
         var visible=ServiceControls.Features.Where(f=>rows.ContainsKey(f.Code)&&(state=="all" || rows[f.Code].Enabled==(state=="on"))).ToList();
         if(visible.Count==0) body.Append(Panel("Service availability",Empty(state=="off"?"No paused services":"No enabled services","Choose All to see every service switch.")));
         foreach(var group in visible.GroupBy(f=>f.Group).OrderBy(g=>g.Key=="Vehicles"?0:1).ThenBy(g=>g.Key))
@@ -226,8 +228,6 @@ public static partial class AdminEndpoints
                 body.Append("<section class=panel><div class=svc-head><div><h2>Vehicles & Services</h2><p>Manage vehicle categories, availability, and delivery options.</p></div><a class='action tone-navy' href='/admin/pricing'>+ Add New Vehicle / Service</a></div>"+cards+"<p class=field-hint>Newly added or updated services automatically propagate to active Fares, Rider Registration forms, and the Quetta Ride Customer Mobile App.</p></section>");
             else body.Append(Panel(group.Key,cards.ToString()));
         }
-        body.Append("<nav class=filter-tabs aria-label='Service status'>"+Filter("all","All",ServiceControls.Features.Length)+
-            Filter("on","On",active)+Filter("off","Off",ServiceControls.Features.Length-active)+"</nav>");
         return ConsolePage(ctx,"Service switches","Control new requests across Quetta Ride. Active trips can continue to completion.",
             "<p class=crumb>Configuration / Service switches</p>"+body);
     }
