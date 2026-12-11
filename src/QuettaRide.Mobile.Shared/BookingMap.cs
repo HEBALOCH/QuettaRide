@@ -25,6 +25,7 @@ internal static class BookingMap
         };
         if(vehicle is "Car" or "Bike" or "Rickshaw")parts.Add("vehicle="+vehicle);
         if(searching)parts.Add("search=1");
+        parts.Add("bend=1");
         if(riderLabel.Length is >0 and <=80)parts.Add("who="+Uri.EscapeDataString(riderLabel));
         if(roadPath.Length is >0 and <=16000)parts.Add("road="+Uri.EscapeDataString(roadPath));
         Add("device",devicePoint);
