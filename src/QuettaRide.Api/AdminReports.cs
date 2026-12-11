@@ -35,7 +35,20 @@ public static partial class AdminEndpoints
     }
     static string ReportKpis(params (string Label,string Value)[] items){
         var b=new StringBuilder("<dl class=report-kpis>");
-        foreach(var item in items)b.Append($"<div><dt>{E(item.Label)}</dt><dd>{E(item.Value)}</dd></div>");
+        foreach(var item in items){
+            var hint=item.Label switch{
+                "Riders"=>"Active in selected period",
+                "Assigned trips"=>"Total trips dispatched",
+                "Completed"=>"In the selected dates",
+                "Completed fares"=>"Net revenue generated",
+                "Customers"=>"With bookings in range",
+                "Bookings"=>"Trips in the selected dates",
+                "Gross fares"=>"Before commission",
+                "Days"=>"Days with rides",
+                "Events"=>"Staff changes",
+                _=>""};
+            b.Append($"<div><dt>{E(item.Label)}</dt><dd>{E(item.Value)}</dd>{(hint.Length==0?"":$"<small>{E(hint)}</small>")}</div>");
+        }
         return b.Append("</dl>").ToString();
     }
     static string CsvCell(string? value){
@@ -217,23 +230,31 @@ public static partial class AdminEndpoints
         if(initials.Length==0) initials="QR";
         var token=Token(ctx,af);
         var mark=person.Enabled?"Active":"Suspended";
+        var code=(rider?"#RDR-":"#CUST-")+person.Id.ToString("N")[..6].ToUpperInvariant();
         var actions=rider
-            ? "<a class='pill edit' href='/admin/rider-files?id="+id+"'>Edit</a>"+
+            ? "<a class='pill edit' href='/admin/rider-files?id="+id+"'>Edit rider</a>"+
               Form("/admin/standing",token,Hidden("id",id)+Hidden("action","approve")+Hidden("back","riders"),"Approve","row-review approve")+
               Form("/admin/standing",token,Hidden("id",id)+Hidden("action","suspend")+Hidden("back","riders"),"Suspend","row-review hold")+
-              Form("/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","riders"),"Block","row-review block")
-            : Form("/admin/standing",token,Hidden("id",id)+Hidden("action",person.Enabled?"suspend":"activate")+Hidden("back","customers"),person.Enabled?"Suspend":"Activate","row-review hold")+
-              Form("/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","customers"),"Block","row-review block");
-        var b=new StringBuilder($"<p class=crumb>Fleet & Users / {(rider?"Rider ranks & profiles":"Customers")} / {E(person.Name)}</p>"+
-            $"<section class=profile-hero><div class=avatar aria-hidden=true>{E(initials)}</div><div class=hero-copy><h2>{E(person.Name)} {Badge(mark)}</h2><p>{E(person.Phone)} · {count} completed rides · Rating {(stars is null?"Unrated":stars.Value.ToString("0.0"))}</p></div><div class=hero-actions>{actions}</div></section>");
+              Form("/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","riders"),"Block","row-review block")+
+              $"<a class='action tone-navy' href='/admin/rider-files/{id}/agreement'>Export official PDF</a>"
+            : "<a class='pill edit' href='#password'>Edit profile</a>"+
+              Form("/admin/standing",token,Hidden("id",id)+Hidden("action",person.Enabled?"suspend":"activate")+Hidden("back","customers"),person.Enabled?"Suspend":"Activate","row-review hold")+
+              Form("/admin/standing",token,Hidden("id",id)+Hidden("action","block")+Hidden("back","customers"),"Block","row-review block")+
+              "<button type=button class='action tone-navy' onclick='window.print()'>Export official PDF</button>";
+        var b=new StringBuilder($"<p class=crumb>Fleet & Users / {(rider?"Rider ranks & profiles":"Customers")} / {E(person.Name)} ({code})</p>"+
+            $"<section class=profile-hero><div class=avatar aria-hidden=true>{E(initials)}</div><div class=hero-copy><h2>{E(person.Name)} <span class=pid>{code}</span> {Badge(mark)}</h2><p>{E(person.Phone)} · {count} completed rides · Rating {(stars is null?"Unrated":stars.Value.ToString("0.0"))}</p></div><div class=hero-actions>{actions}</div></section>");
         if(!rider)
         {
             var spend=await done.SumAsync(x=>x.Fare);
             var wallet=await Wallet.Available(db,id);
-            b.Append("<div class=split-cards>"+
+            var cred=await db.Set<CustomerCredential>().FindAsync(id);
+            string Shown(string? value)=>string.IsNullOrWhiteSpace(value)?"—":value.Contains('@')||value.Count(c=>c=='-')>=2?value:"On file";
+            var tier=CustomerTier(count,spend,stars);
+            b.Append("<p class=profile-line>Phone: "+E(person.Phone)+" · CNIC: "+E(Shown(cred?.Cnic))+" · Email: "+E(Shown(cred?.Email))+" · Rank: "+Badge(tier)+"</p>");
+            b.Append("<div class=split-cards id=password>"+
                 Panel("Account security",Form($"/admin/people/customers/{id}/password",token,Input("password","New password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password")+Input("confirm","Confirm new password","password",attributes:"minlength=8 maxlength=128 autocomplete=new-password"),"Reset password")+
                     "<p class=field-hint>Rank is Gold, Silver or Regular from completed rides, spend and stars. Suspending keeps the ride history and blocks sign-in.</p>")+
-                Panel("Spending", "<dl class=mini-stats><div><dt>Total spend</dt><dd>"+Rules.Pkr(spend)+"</dd></div><div><dt>Completed rides</dt><dd>"+count+"</dd></div><div><dt>Wallet</dt><dd>"+Rules.Pkr(wallet)+"</dd></div></dl>")+
+                Panel("Spending", "<dl class=mini-stats><div class=spend><dt>Total spend</dt><dd>"+Rules.Pkr(spend)+"</dd></div><div class=rides><dt>Completed rides</dt><dd>"+count+"</dd></div><div class=wallet><dt>Wallet balance</dt><dd>"+Rules.Pkr(wallet)+"</dd></div></dl>")+
                 "</div>");
         }
         if(rider){
@@ -245,13 +266,16 @@ public static partial class AdminEndpoints
             var profile=await db.Set<Rider>().SingleOrDefaultAsync(r=>r.AccountId==id);
             SiteDesk.Riders().TryGetValue(id.ToString(), out var file);
             file ??= new RiderFile();
+            b.Append($"<p class=profile-line>Father: {E(string.IsNullOrEmpty(file.FatherName)?"—":file.FatherName)} · CNIC: {E(string.IsNullOrEmpty(file.Cnic)?"—":file.Cnic)} · Mobile: {E(person.Phone)}</p>");
             b.Append("<div class=split-cards>"+
-                Panel("Rider rank", Badge(tier)+$"<p>Acceptance {rate:0.#}% ({accepted}/{total}). Rating {(stars is null?"unrated":stars.Value.ToString("0.0"))}. {count} completed rides.</p>")+
-                Panel("Vehicle", $"<p>{E(CategoryLabel(profile?.VehicleType ?? "Bike"))}{(file.AlsoDelivery?" · Also parcel delivery":"")}</p><p>Registration {E(string.IsNullOrEmpty(profile?.Plate)?"—":profile!.Plate)}</p>")+
-                Panel("Licence and wallet", $"<p>Licence {E(string.IsNullOrEmpty(file.Licence)?"—":file.Licence)}</p><p>Expires {E(string.IsNullOrEmpty(file.LicenceTo)?"—":file.LicenceTo)}</p><p>Wallet {Rules.Pkr(await Wallet.Available(db,id))}</p>")+
+                Panel("Rider rank", $"<p class=rank-name>{E(tier)}</p><p>Acceptance {rate:0.#}% ({accepted}/{total})</p><p>Rating {(stars is null?"unrated":stars.Value.ToString("0.0"))} · {count} completed rides</p>")+
+                Panel("Vehicle", $"<p class=rank-name>{E(CategoryLabel(profile?.VehicleType ?? "Bike"))}</p><p>{(file.AlsoDelivery?"Also available for parcel delivery":"Passenger rides")}</p><p>Registration {E(string.IsNullOrEmpty(profile?.Plate)?"—":profile!.Plate)}</p>")+
+                Panel("Licence and wallet", $"<p>Licence {E(string.IsNullOrEmpty(file.Licence)?"—":file.Licence)}</p><p>Issued {E(string.IsNullOrEmpty(file.LicenceFrom)?"—":file.LicenceFrom)} · Expires {E(string.IsNullOrEmpty(file.LicenceTo)?"—":file.LicenceTo)}</p><p class=rank-name>Wallet {Rules.Pkr(await Wallet.Available(db,id))}</p>")+
                 "</div>");
             var docs=await db.Set<Document>().Where(d=>d.RiderId==id&&d.Status!="Replaced").OrderByDescending(d=>d.Created).ToListAsync();
-            b.Append(Panel("Document verification",DataTable(["Document","Status"],docs.DistinctBy(x=>x.Kind).Select(d=>new[]{d.Kind,d.Status}))));
+            var docRows=string.Concat(docs.DistinctBy(x=>x.Kind).Select(d=>$"<tr><td>{E(d.Kind)}</td><td>{Time(d.Created)}</td><td>{Badge(d.Status)}</td><td><a class='pill view' href='/admin/doc/{d.Id}'>View file</a></td></tr>"));
+            b.Append(Panel("Document verification", docRows.Length==0?Empty("No documents","Uploaded CNIC, licence and vehicle papers appear here."):
+                "<div class=table-scroll><table class=desk-table><thead><tr><th>Document</th><th>Added</th><th>Status</th><th>Actions</th></tr></thead><tbody>"+docRows+"</tbody></table></div>"));
             foreach(var t in await db.Set<RideTarget>().ToListAsync()){
                 var now=DateTime.UtcNow;var progress=await Commerce.Progress(db,t,id,now);var since=Commerce.PeriodStart(t,now);
                 var award=await db.Set<TargetAward>().FirstOrDefaultAsync(x=>x.RiderId==id&&x.TargetId==t.Id&&x.PeriodStart==since);

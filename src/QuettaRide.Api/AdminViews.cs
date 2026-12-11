@@ -19,7 +19,7 @@ public static partial class AdminEndpoints
                   from rider in riders.DefaultIfEmpty()
                   where search==""||a.Name.Contains(search)||j.Pickup.Contains(search)||j.Destination.Contains(search)||t.State==search
                   orderby t.Created descending,t.Id
-                  select new{t.Id,t.State,t.Created,t.RiderId,j.Pickup,j.Destination,j.Fare,Customer=a.Name,CustomerId=a.Id,CustomerPhone=a.Phone,RiderName=rider==null?"":rider.Name,RiderPhone=rider==null?"":rider.Phone};
+                  select new{t.Id,t.State,t.Created,t.RiderId,j.Pickup,j.Destination,j.Fare,j.VehicleType,Customer=a.Name,CustomerId=a.Id,CustomerPhone=a.Phone,RiderName=rider==null?"":rider.Name,RiderPhone=rider==null?"":rider.Phone};
         var scope=ctx.Request.Path.Value!.Split('/').Last();
         var filtered=query.AsQueryable();
         if(scope=="live")filtered=filtered.Where(x=>x.State=="Assigned" || x.State=="Arrived" || x.State=="InProgress");
@@ -39,7 +39,7 @@ public static partial class AdminEndpoints
         var list=rows.Count==0
             ? Empty(search==""?"No bookings yet":"No matching bookings",search==""?"Bookings appear here when customers request a ride.":"Try a different customer, route or status.")
             : "<div class=table-scroll role=region aria-label=Bookings tabindex=0><table><caption class=sr-only>Bookings, newest first</caption><thead><tr><th scope=col>Route</th><th scope=col>Customer</th><th scope=col>Rider</th><th scope=col>Status</th><th scope=col>Fare</th><th scope=col>Quetta time</th></tr></thead><tbody>"+
-              string.Concat(rows.Take(40).Select(x=>$"<tr><td><a class=route href='/admin/trip/{x.Id}'><span>{E(x.Pickup)}</span><span>{E(x.Destination)}</span></a></td><td><a href='/admin/people/customers/{x.CustomerId}' data-peek data-kind=Customer data-name='{E(x.Customer)}' data-phone='{E(x.CustomerPhone)}' data-status='{E(x.State)}'>{E(x.Customer)}</a></td><td>{(x.RiderId==null?"Unassigned":$"<a href='/admin/people/riders/{x.RiderId}' data-peek data-kind=Rider data-name='{E(x.RiderName)}' data-phone='{E(x.RiderPhone)}' data-status='{E(x.State)}'>{E(string.IsNullOrEmpty(x.RiderName)?"Open rider":x.RiderName)}</a>")}</td><td>{Badge(x.State)}</td><td class=amount>{Rules.Pkr(x.Fare)}</td><td>{Time(x.Created)}</td></tr>"))+"</tbody></table></div>";
+              string.Concat(rows.Take(40).Select(x=>$"<tr><td><a class=route href='/admin/trip/{x.Id}'><span>{E(x.Pickup)}</span><span>{E(x.Destination)}</span></a></td><td><a href='/admin/people/customers/{x.CustomerId}' data-peek data-kind=Customer data-name='{E(x.Customer)}' data-phone='{E(x.CustomerPhone)}' data-status='{E(x.State)}' data-code='#{x.CustomerId.ToString()[..8].ToUpperInvariant()}' data-extra='{E(x.VehicleType)} · {Rules.Pkr(x.Fare)}'>{E(x.Customer)}</a></td><td>{(x.RiderId==null?"Unassigned":$"<a href='/admin/people/riders/{x.RiderId}' data-peek data-kind=Rider data-name='{E(x.RiderName)}' data-phone='{E(x.RiderPhone)}' data-status='{E(x.State)}' data-code='#{x.RiderId.Value.ToString()[..8].ToUpperInvariant()}' data-extra='{E(x.VehicleType)}'>{E(string.IsNullOrEmpty(x.RiderName)?"Open rider":x.RiderName)}</a>")}</td><td>{Badge(x.State)}</td><td class=amount>{Rules.Pkr(x.Fare)}</td><td>{Time(x.Created)}</td></tr>"))+"</tbody></table></div>";
         var peek="""
             <aside id=peek hidden><button type=button class=peek-x>Close</button><p class=peek-k></p><h2></h2><dl></dl><p class=peek-links></p></aside>
             <script>
@@ -54,7 +54,7 @@ public static partial class AdminEndpoints
                 box.querySelector('.peek-k').textContent=(a.dataset.kind||'Profile')+' details';
                 box.querySelector('h2').textContent=a.dataset.name||'';
                 var dl=box.querySelector('dl'); dl.replaceChildren();
-                row(dl,'Mobile',a.dataset.phone); row(dl,'Status',a.dataset.status);
+                row(dl,'ID',a.dataset.code); row(dl,'Mobile',a.dataset.phone); row(dl,'Status',a.dataset.status); row(dl,'This ride',a.dataset.extra);
                 var links=box.querySelector('.peek-links'); links.replaceChildren();
                 var link=document.createElement('a'); link.className='action'; link.href=a.getAttribute('href'); link.textContent='View full history';
                 links.append(link);
@@ -87,17 +87,17 @@ public static partial class AdminEndpoints
         var minutes=Math.Max(1,(int)Math.Ceiling(quote.Seconds/60d));
         var km=(quote.Metres/1000d).ToString("0.0",inv);
         var live=trip.State is "Assigned" or "Arrived" or "InProgress";
-        var mapCard=$"<div class=trip-map-card><div class=trip-top><div><strong>#{trip.Id.ToString()[..8]}</strong> {Badge(trip.State)} {(live?"<span class='badge green'>Live tracking</span>":"")}</div><a class=action href='{maps}' target=_blank rel=noopener>Open in Google Maps</a></div>"+
-            $"<p class=lead>{E(quote.Pickup)} → {E(quote.Destination)}</p>"+
-            $"<iframe class=trip-map title='Live ride map' src='/map#{hash}'></iframe><p class=muted>ETA about {minutes} min · {km} km · {E(quote.Provider)}</p></div>";
-        var selection=trip.CustomerChooses?Fact("Rider selection","Customer chooses"):"";
-        if(assigned!=null)selection+=Fact("Assigned rider",assigned.Name);
         var token=Token(ctx,af);
-        var route=$"<div class=record-heading><h2 class=route><span>{E(quote.Pickup)}</span><span>{E(quote.Destination)}</span></h2>{Badge(trip.State)}</div>"+
-                  "<dl class=facts>"+Fact("Service",quote.ServiceType)+Fact("Vehicle",quote.VehicleType)+selection+(quote.RentalHours>0?Fact("Rental",quote.RentalHours+" hours at "+Rules.Pkr(quote.HourlyRatePaisa)+" per hour"):"")+Fact("Quoted fare",Rules.Pkr(quote.Fare))+Fact("Routing provider",quote.Provider)+(trip.Note.Length>0?Fact(trip.Note.StartsWith("Stops:",StringComparison.Ordinal)?"Stops":"Pickup note",trip.Note):"")+Fact("Requested (Quetta time)",Time(trip.Created))+"</dl>";
+        var customer=await db.Set<Account>().FindAsync(trip.CustomerId);
+        var shortId=trip.Id.ToString("N")[..8].ToUpperInvariant();
+        var riderPhone=assigned?.Phone??"";
+        var call=riderPhone.Length==0?"":$"<a class='action tone-ghost' href='tel:{E(riderPhone)}'>Call rider</a>";
+        var riderLine=assigned==null?"Unassigned":$"<a href='/admin/people/riders/{assigned.Id}'>#{assigned.Id.ToString("N")[..6].ToUpperInvariant()} · {E(assigned.Name)}</a>";
+        var summary=$"<section class=trip-summary><div class=trip-id><strong>Trip ID: #QT-{shortId}</strong><p>Customer: <a href='/admin/people/customers/{trip.CustomerId}'>#{trip.CustomerId.ToString("N")[..6].ToUpperInvariant()} · {E(customer?.Name??"Customer")}</a></p><p>Rider: {riderLine}</p></div><p class=trip-route><span>{E(quote.Pickup)}</span><span class=arrow>→</span><span>{E(quote.Destination)}</span></p><dl class=trip-facts><div><dt>Service</dt><dd>{E(quote.ServiceType)}</dd></div><div><dt>Vehicle</dt><dd>{E(quote.VehicleType)}</dd></div><div><dt>Assigned rider</dt><dd>{E(assigned?.Name??"Unassigned")}</dd></div><div><dt>Quoted fare</dt><dd>{Rules.Pkr(quote.Fare)}</dd></div><div><dt>Routing</dt><dd>{E(quote.Provider)}</dd></div><div><dt>Requested</dt><dd>{Time(trip.Created)}</dd></div></dl><div class=trip-actions>{call}<a class='action tone-alert' href='/admin/support'>Emergency / SOS</a></div></section>";
+        var mapCard=$"<div class=trip-map-card><iframe class=trip-map title='Live ride map' src='/map#{hash}'></iframe><p class=map-foot>ETA about {minutes} min · {km} km · {E(quote.Provider)} · <a href='{maps}' target=_blank rel=noopener>Open in Google Maps</a></p></div>";
         var timeline=events.Count==0?Empty("No events yet","Ride updates will appear here."):
             "<ol class=timeline>"+string.Concat(events.Select(x=>$"<li><small>{Time(x.At)}</small><strong>{E(x.Kind)}</strong><p>{E(x.Detail)}</p></li>"))+"</ol>";
-        var body=new StringBuilder("<p class=crumb>Dispatch board / Trip details</p><section class=trip-split>"+mapCard+"<aside class=trip-side><h2>Activity timeline</h2>"+timeline+"</aside></section><section class=panel>"+route+"</section>");
+        var body=new StringBuilder($"<p class=crumb>Trip details / #QT-{shortId} {Badge(trip.State)} {(live?"<span class='badge green'>Live tracking active</span>":"")}</p>"+summary+"<section class=trip-split>"+mapCard+$"<aside class=trip-side><h2>Activity timeline {(live?"<span class='badge green'>Live</span>":"")}</h2>"+timeline+"</aside></section>");
         if(StaffAccess.Has(ctx.User,"dispatch")&&trip.State is "Searching" or "Assigned" or "Arrived")
         {
             var choices=await rides.DispatchChoices(trip);

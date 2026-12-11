@@ -285,7 +285,8 @@ public static partial class AdminEndpoints
         if (!StaffAccess.Has(ctx.User, "settings")) return Results.Forbid();
         var book = SiteDesk.Load();
         var page = book.Pages.FirstOrDefault(p => p.Slug == slug) ?? book.Pages.FirstOrDefault() ?? new SitePage { Slug = "home", Title = "Home", Home = true };
-        var pageList = string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}</a>"));
+        var pageList = $"<div class=wp-head><strong>Pages</strong><b>{book.Pages.Count}</b></div>" +
+            string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}{(p.Home?"<small>Home page</small>":"")}</a>"));
         var parents = string.Concat(book.Pages.Where(p => p.Slug != page.Slug).Select(p => $"<option value='{E(p.Slug)}'{(page.Parent==p.Slug?" selected":"")}>{E(p.Title)}</option>"));
         var place = page.Place == "footer" ? "footer" : page.Parent.Length > 0 ? "sub" : "top";
         var fields = "<div class=editor-grid>" +
@@ -304,7 +305,7 @@ public static partial class AdminEndpoints
               const token=document.querySelector('form.composer-form [name=__RequestVerificationToken]');
               tinymce.init({
                 selector:'textarea.rich',
-                height:'72vh',
+                height: 640,
                 license_key:'gpl',
                 menubar:'file edit view insert format tools table',
                 plugins:'advlist autolink lists link image media table code fullscreen preview searchreplace visualblocks wordcount autoresize',
