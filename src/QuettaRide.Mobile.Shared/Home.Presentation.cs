@@ -36,11 +36,34 @@ public partial class Home
     readonly List<Entry> fields = [];
     string currentTitle = "";
     Func<Task>? backTarget;
+    Brush? savedTopBar;
+    bool deskDark;
+
+    void UsePartnerDesk(bool on)
+    {
+        if (on)
+        {
+            savedTopBar ??= TopBar.Background;
+            TopBar.Background = new SolidColorBrush(C("#0B1220"));
+            BrandRole.TextColor = C("#22C55E");
+            BackgroundColor = C("#0B1220");
+            PageScroll.BackgroundColor = C("#0B1220");
+            deskDark = true;
+            return;
+        }
+        if (!deskDark) return;
+        if (savedTopBar != null) TopBar.Background = savedTopBar;
+        BrandRole.TextColor = C("#CCD4E1");
+        ClearValue(BackgroundColorProperty);
+        PageScroll.ClearValue(BackgroundColorProperty);
+        deskDark = false;
+    }
 
     void Start(string view, string title)
     {
         placeSearch?.Close();
         placeSearch = null;
+        UsePartnerDesk(false);
         bool changed = screen != view || title != currentTitle;
         animateWelcome = changed;
         screen = view;

@@ -163,14 +163,16 @@ public partial class Home
         try { ride = await api.Call((Partner ? "partner" : "customer") + "/trips/" + id); } catch (Exception) { }
         string phone = ride?.Str("contact") ?? "";
         string name = Partner
-            ? (ride?.Str("passengerName") is { Length: > 0 } passenger ? passenger : L("Customer", "صارف"))
+            ? (ride?.Str("customerName") is { Length: > 0 } customer ? customer : ride?.Str("passengerName") is { Length: > 0 } passenger ? passenger : L("Customer", "صارف"))
             : (ride?.Str("partner") is { Length: > 0 } riderName ? riderName : L("Rider", "رائیڈر"));
         chatName = name;
         var quote = ride?["quote"];
         string fare = quote == null ? "" : "Rs. " + Rupees((long)quote.Num("fare"));
         string where = quote?.Str("destination") ?? "";
-        string stars = ride != null && ride.Num("riderStars") > 0 ? ride.Num("riderStars").ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ★" : "";
-        string vehicle = string.Join(" · ", new[] { ride?.Str("vehicle") ?? "", ride?.Str("plate") ?? "" }.Where(part => part.Length > 0));
+        string starsValue = Partner
+            ? (ride != null && ride.Num("customerStars") > 0 ? ride.Num("customerStars").ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ★" : "")
+            : (ride != null && ride.Num("riderStars") > 0 ? ride.Num("riderStars").ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ★" : "");
+        string vehicle = string.Join(" · ", new[] { ride?.Str("vehicle") is { Length: > 0 } kind ? kind : quote?.Str("vehicleType") ?? "", ride?.Str("plate") ?? "" }.Where(part => part.Length > 0));
         var root = new Grid
         {
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
@@ -190,7 +192,7 @@ public partial class Home
         };
         var titles = new VerticalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center };
         var title = new Label { Text = name, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, FontSize = 16 };
-        titles.Add(stars.Length > 0 ? new Label { Text = name + "  " + stars, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, FontSize = 16 } : title);
+        titles.Add(starsValue.Length > 0 ? new Label { Text = name + "  " + starsValue, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, FontSize = 16 } : title);
         if (vehicle.Length > 0) titles.Add(new Label { Text = vehicle, TextColor = Color.FromRgba(255, 255, 255, 0.9), FontSize = 12 });
         var call = new Button { Text = "☎", TextColor = C("#1B8F4A"), BackgroundColor = Colors.White, CornerRadius = 18, WidthRequest = 36, HeightRequest = 36, Padding = 0 };
         var whats = new Button { Text = "W", TextColor = Colors.White, BackgroundColor = C("#25D366"), CornerRadius = 18, WidthRequest = 36, HeightRequest = 36, Padding = 0, FontAttributes = FontAttributes.Bold };
@@ -279,7 +281,7 @@ public partial class Home
                     Children =
                     {
                         new Label { Text = m.Str("text"), TextColor = mine ? Colors.White : C("#111827"), FontSize = 15 },
-                        new Label { Text = TripDate(m.Str("created")), TextColor = mine ? Color.FromRgba(255, 255, 255, 0.85) : C("#6B7280"), FontSize = 11, HorizontalTextAlignment = mine ? TextAlignment.End : TextAlignment.Start }
+                        new Label { Text = TripDate(m.Str("created")) + (mine ? "  ✓✓" : ""), TextColor = mine ? Color.FromRgba(255, 255, 255, 0.85) : C("#6B7280"), FontSize = 11, HorizontalTextAlignment = mine ? TextAlignment.End : TextAlignment.Start }
                     }
                 }
             };
