@@ -148,7 +148,7 @@ public partial class Home
         Back(()=>Details(id));return Task.CompletedTask;
     }
 
-    string chatId="",chatFingerprint="",chatOperation="",chatPendingText="";
+    string chatId="",chatFingerprint="",chatOperation="",chatPendingText="",chatName="";
     VerticalStackLayout? chatRows;
     Entry? chatInput;
     Button? chatSend;
@@ -165,6 +165,7 @@ public partial class Home
         string name = Partner
             ? (ride?.Str("passengerName") is { Length: > 0 } passenger ? passenger : L("Customer", "صارف"))
             : (ride?.Str("partner") is { Length: > 0 } riderName ? riderName : L("Rider", "رائیڈر"));
+        chatName = name;
         var quote = ride?["quote"];
         string fare = quote == null ? "" : "Rs. " + Rupees((long)quote.Num("fare"));
         string where = quote?.Str("destination") ?? "";
@@ -177,7 +178,7 @@ public partial class Home
         };
         var head = new Grid
         {
-            BackgroundColor = C("#128C4A"), Padding = new Thickness(8, 10, 12, 12), ColumnSpacing = 8,
+            BackgroundColor = C("#1B8F4A"), Padding = new Thickness(8, 10, 12, 12), ColumnSpacing = 8,
             ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) }
         };
         var back = new Button { Text = "‹", TextColor = Colors.White, BackgroundColor = Colors.Transparent, FontSize = 28, WidthRequest = 40, Padding = 0 };
@@ -191,7 +192,7 @@ public partial class Home
         var title = new Label { Text = name, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, FontSize = 16 };
         titles.Add(stars.Length > 0 ? new Label { Text = name + "  " + stars, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, FontSize = 16 } : title);
         if (vehicle.Length > 0) titles.Add(new Label { Text = vehicle, TextColor = Color.FromRgba(255, 255, 255, 0.9), FontSize = 12 });
-        var call = new Button { Text = "☎", TextColor = C("#128C4A"), BackgroundColor = Colors.White, CornerRadius = 18, WidthRequest = 36, HeightRequest = 36, Padding = 0 };
+        var call = new Button { Text = "☎", TextColor = C("#1B8F4A"), BackgroundColor = Colors.White, CornerRadius = 18, WidthRequest = 36, HeightRequest = 36, Padding = 0 };
         var whats = new Button { Text = "W", TextColor = Colors.White, BackgroundColor = C("#25D366"), CornerRadius = 18, WidthRequest = 36, HeightRequest = 36, Padding = 0, FontAttributes = FontAttributes.Bold };
         call.Clicked += (_, _) => { if (phone.Length > 0) _ = Run(() => Dial(phone)); };
         whats.Clicked += (_, _) => _ = Run(async () =>
@@ -269,10 +270,9 @@ public partial class Home
             bool mine = m["mine"]?.GetValue<bool>() == true;
             var bubble = new Border
             {
-                Padding = new Thickness(12, 8), StrokeThickness = 0, MaximumWidthRequest = 280,
-                HorizontalOptions = mine ? LayoutOptions.End : LayoutOptions.Start,
-                BackgroundColor = mine ? C("#22C55E") : C("#F3F4F6"),
-                StrokeShape = new RoundRectangle { CornerRadius = 16 },
+                Padding = new Thickness(12, 8), StrokeThickness = 0, MaximumWidthRequest = 260,
+                BackgroundColor = mine ? C("#1FA855") : C("#F3F4F6"),
+                StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(mine ? 16 : 4, 16, 16, mine ? 4 : 16) },
                 Content = new VerticalStackLayout
                 {
                     Spacing = 2,
@@ -283,7 +283,19 @@ public partial class Home
                     }
                 }
             };
-            chatRows.Add(bubble);
+            if (mine) { bubble.HorizontalOptions = LayoutOptions.End; chatRows.Add(bubble); }
+            else
+            {
+                var row = new HorizontalStackLayout { Spacing = 6, HorizontalOptions = LayoutOptions.Start };
+                row.Add(new Border
+                {
+                    Content = new Label { Text = chatName.Length > 0 ? chatName[..1].ToUpperInvariant() : "Q", FontSize = 12, TextColor = C("#166534"), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center },
+                    BackgroundColor = C("#DCFCE7"), WidthRequest = 28, HeightRequest = 28, StrokeThickness = 0, VerticalOptions = LayoutOptions.End,
+                    StrokeShape = new RoundRectangle { CornerRadius = 14 }
+                });
+                row.Add(bubble);
+                chatRows.Add(row);
+            }
         }
         bool open = data["canSend"]!.GetValue<bool>();
         chatInput!.IsEnabled = chatSend!.IsEnabled = open;
