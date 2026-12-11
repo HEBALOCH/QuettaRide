@@ -33,9 +33,9 @@ public static partial class AdminEndpoints
         var searching=await db.Set<Trip>().CountAsync(t=>t.State=="Searching");
         var open=await db.Set<Ticket>().CountAsync(t=>t.Status=="Open");
         static string Stat(string label,int value,string icon,string accent) =>
-            $"<div class='metric {accent}'><dt><span class=metric-icon>{Icon(icon)}</span>{E(label)}</dt><dd>{value:N0}</dd></div>";
-        var stats="<dl class=metrics>"+Stat("Searching for a rider",searching,"dispatch","amber")+
-            Stat("Available GPS signals",online,"signal","mint")+(StaffAccess.Has(ctx.User,"support")?Stat("Open support cases",open,"support","blue"):"")+"</dl>";
+            $"<div class='metric {accent}'><dt><span class=metric-icon>{Icon(icon)}</span><span class=metric-label>{E(label)}</span></dt><dd>{value:N0}</dd></div>";
+        var stats="<div class='stat-board three'><dl class=metrics>"+Stat("Searching for a rider",searching,"dispatch","amber")+
+            Stat("Available GPS signals",online,"signal","mint")+(StaffAccess.Has(ctx.User,"support")?Stat("Open support cases",open,"support","blue"):"")+"</dl></div>";
         var list=rows.Count==0
             ? Empty(search==""?"No bookings yet":"No matching bookings",search==""?"Bookings appear here when customers request a ride.":"Try a different customer, route or status.")
             : "<div class=table-scroll role=region aria-label=Bookings tabindex=0><table><caption class=sr-only>Bookings, newest first</caption><thead><tr><th scope=col>Route</th><th scope=col>Customer</th><th scope=col>Rider</th><th scope=col>Status</th><th scope=col>Fare</th><th scope=col>Quetta time</th></tr></thead><tbody>"+
@@ -174,7 +174,9 @@ public static partial class AdminEndpoints
                 Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","approve")+Hidden("back","riders"),"Approve","row-review approve")+
                 Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","suspend")+Hidden("back","riders"),"Suspend","row-review hold")+
                 Form("/admin/standing",token,Hidden("id",x.r.AccountId)+Hidden("action","block")+Hidden("back","riders"),"Block","row-review block")+
-                Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+"<label class=sr-only>Reason<input name=reason required maxlength=240 placeholder=Reason></label>","Save","row-review")+warn+"</td></tr>");
+                "<details class=review-reason><summary>Reason</summary>"+
+                Form("/admin/review",token,Hidden("id",x.r.AccountId)+decision+"<label class=sr-only>Reason<input name=reason required maxlength=240 placeholder=Reason></label>","Save","row-review")+
+                "</details>"+warn+"</td></tr>");
         }
         if(rows.Length>0)
             body.Append("<div class=table-scroll><table class=desk-table><thead><tr><th>Rider</th><th>Father name</th><th>Mobile</th><th>CNIC</th><th>Vehicle reg.</th><th>Licence expiry</th><th>Service</th><th>Training</th><th>Status</th><th>Actions</th></tr></thead><tbody>"+rows+"</tbody></table></div>");

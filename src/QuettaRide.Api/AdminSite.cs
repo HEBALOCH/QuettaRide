@@ -284,19 +284,24 @@ public static partial class AdminEndpoints
     {
         if (!StaffAccess.Has(ctx.User, "settings")) return Results.Forbid();
         var book = SiteDesk.Load();
-        var page = book.Pages.FirstOrDefault(p => p.Slug == slug) ?? book.Pages.FirstOrDefault() ?? new SitePage { Slug = "home", Title = "Home", Home = true };
-        var pageList = $"<div class=wp-head><strong>Pages</strong><b>{book.Pages.Count}</b></div>" +
-            string.Concat(book.Pages.Select(p => $"<a href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}{(p.Home?"<small>Home page</small>":"")}</a>"));
+        var creating = string.Equals(slug, "__new", StringComparison.Ordinal);
+        var page = creating
+            ? new SitePage { Title = "New page", OnMenu = true }
+            : book.Pages.FirstOrDefault(p => p.Slug == slug) ?? book.Pages.FirstOrDefault() ?? new SitePage { Slug = "home", Title = "Home", Home = true };
+        var pageList = $"<div class=wp-head><span>Pages <b>{book.Pages.Count}</b></span><a class=add-page href='/admin/site?slug=__new'>+ Add New Page</a></div>" +
+            string.Concat(book.Pages.Select(p => $"<a class=page-link href='/admin/site?slug={Uri.EscapeDataString(p.Slug)}'{(p.Slug==page.Slug?" aria-current=page":"")}>{E(p.Title)}{(p.Home?"<small>Home page</small>":"")}</a>"));
         var parents = string.Concat(book.Pages.Where(p => p.Slug != page.Slug).Select(p => $"<option value='{E(p.Slug)}'{(page.Parent==p.Slug?" selected":"")}>{E(p.Title)}</option>"));
         var place = page.Place == "footer" ? "footer" : page.Parent.Length > 0 ? "sub" : "top";
-        var fields = "<div class=editor-grid>" +
+        var preview = page.Home || page.Slug.Length == 0 ? "/" : "/p/" + Uri.EscapeDataString(page.Slug);
+        var fields = "<h2 class=wp-title>Edit Page: " + E(page.Title.Length==0?"New page":page.Title) + "</h2><div class=editor-grid>" +
             "<label>Page address / slug<span class=slug><b>ride.sarpadi.com/</b>" + Optional("slug", "", page.Slug) + "</span></label>" +
             Optional("title", "Page title", page.Title) +
             $"<label>Menu parent / placement<select name=place><option value=top{(place=="top"?" selected":"")}>Top header menu</option><option value=footer{(place=="footer"?" selected":"")}>Footer links</option><option value=sub{(place=="sub"?" selected":"")}>Sub-menu under...</option></select></label>" +
             $"<label>Under<select name=parent><option value=''>Choose a page</option>{parents}</select></label>" +
             "<label class=switch>Show in public menu<input type=checkbox name=menu" + (page.OnMenu ? " checked" : "") + "></label>" +
             "<label class=switch>Set as home page<input type=checkbox name=home" + (page.Home ? " checked" : "") + "></label></div>" +
-            "<label class=composer>Page content<textarea class=rich name=body>" + E(page.Body) + "</textarea></label>";
+            "<label class=composer>Page content<textarea class=rich name=body>" + E(page.Body) + "</textarea></label>" +
+            $"<div class=wp-actions><a class='action tone-ghost' href='{preview}' target=_blank rel=noopener>Preview page</a></div>";
         var editor = """
             <script src="https://cdn.jsdelivr.net/npm/tinymce@7.6.1/tinymce.min.js" referrerpolicy="origin"></script>
             <script>
@@ -305,10 +310,11 @@ public static partial class AdminEndpoints
               const token=document.querySelector('form.composer-form [name=__RequestVerificationToken]');
               tinymce.init({
                 selector:'textarea.rich',
-                height: 640,
+                height: 380,
+                min_height: 320,
                 license_key:'gpl',
                 menubar:'file edit view insert format tools table',
-                plugins:'advlist autolink lists link image media table code fullscreen preview searchreplace visualblocks wordcount autoresize',
+                plugins:'advlist autolink lists link image media table code fullscreen preview searchreplace visualblocks wordcount',
                 toolbar:'undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | forecolor backcolor | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | link image media table | removeformat code fullscreen',
                 font_family_formats:'Inter=Inter,sans-serif; Arial=arial,helvetica,sans-serif; Georgia=georgia,serif; Times=times new roman,times,serif; Courier=courier new,courier,monospace',
                 font_size_formats:'12px 13px 14px 16px 18px 20px 24px 28px 32px 40px',
@@ -341,12 +347,11 @@ public static partial class AdminEndpoints
             "<label>Footer<textarea name=footer rows=4>" + E(book.Footer) + "</textarea></label>" +
             Check("enforce", "Block rides outside the marked service area. Leave this off while you are on trial.", book.EnforceAreas) +
             Slide(1) + Slide(2) + Slide(3);
-        var preview = page.Home ? "/" : "/p/" + Uri.EscapeDataString(page.Slug);
         return ConsolePage(ctx, "Manage Public Website Pages", "Write the public site here. The box supports headings, fonts, sizes, colours, lists, links, tables and images.",
-            "<p class=crumb>Configuration / Public pages</p><style>.wp-desk{display:grid;grid-template-columns:280px 1fr;gap:.8rem;align-items:start}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.slug{display:flex;align-items:center;gap:.3rem}.slug b{font-weight:600;color:#5c7080}.switch{display:flex;align-items:center;justify-content:space-between}@media(max-width:900px){.wp-desk,.editor-grid{grid-template-columns:1fr}}</style>" +
-            "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div class=panel>" +
+            "<p class=crumb>Configuration / Public pages</p>" +
+            "<div class=wp-desk><nav class=wp-pages aria-label=Pages>" + pageList + "</nav><div class='panel wp-editor'>" +
             Form("/admin/site", Token(ctx, af), fields, "Save and publish page", "composer-form") +
-            $"<p><a class=action href='{preview}' target=_blank rel=noopener>Preview page</a></p>" + editor +
+            editor +
             "</div></div><details class=add-box><summary>Letterhead, header and slider</summary>" +
             Form("/admin/site", Token(ctx, af), Hidden("letter", "1") + letter, "Save letterhead") + "</details>");
     }
@@ -653,7 +658,7 @@ public static partial class AdminEndpoints
             new[] { "Agreed", file.Agreed ? "Yes" : "No" }, new[] { "Signed", file.SignedName },
             new[] { "Date", DateTime.UtcNow.AddHours(5).ToString("yyyy-MM-dd") }, new[] { "Terms", plain }
         };
-        var pdf = LetterPdf.Build("Rider agreement", rider.Name, ["Item", "Detail"], rows, book.Office, book.Phone, "ride.sarpadi.com");
+        var pdf = LetterPdf.Build("Rider agreement", rider.Name, ["Item", "Detail"], rows, book.Office, book.Phone, "Generated by Quetta Ride Admin");
         return Results.File(pdf, "application/pdf", "quetta-ride-agreement.pdf");
     }
 
