@@ -77,9 +77,10 @@ public sealed partial class Rides
         var basis=FareBasis.Read(q);
         if(q.ServiceType!="Ride" || basis==null)throw new RuleError("Fare adjustment is unavailable.");
         var a=await db.Set<TripArrangement>().FindAsync(id);
-        if((a?.Version??0)!=change.Version)throw new RuleError("The offer has changed. Refresh your ride.");
-        if(change.Fare<=0 || change.Fare<basis.MinimumOfferPaisa || change.Fare>FareBasis.MaximumCash || Math.Abs(change.Fare-q.Fare)!=FareBasis.OfferStep)
-            throw new RuleError("Change the current offer by PKR 5 within the allowed range.",400);
+        if((a?.Version??0)!=change.Version)throw new RuleError("The offer has changed. Refresh your ride.",409);
+        if(change.Fare<=0 || change.Fare<basis.MinimumOfferPaisa || change.Fare>FareBasis.MaximumCash || change.Fare % FareBasis.OfferStep != 0)
+            throw new RuleError("Enter any fare in steps of PKR 5, up to the booking limit.",400);
+        if(change.Fare==q.Fare) return new{q.Fare,version=a?.Version??0};
         if(a==null){a=new(){TripId=id,FirstOffer=q.Fare};db.Add(a);}
         var prior=q.Fare;
         var policy=(await db.Set<Policy>().FindAsync(q.PolicyId))!;

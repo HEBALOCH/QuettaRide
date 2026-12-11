@@ -14,7 +14,7 @@ public static partial class AdminEndpoints
             <!doctype html><html lang="en"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101f3b">
             <title>{E(title)} · Quetta Ride</title><link rel="icon" type="image/svg+xml" href="/ops-mark.svg">
-            <link rel="stylesheet" href="/ops.css"></head><body><a class="skip" href="#content">Skip to content</a>{page}</body></html>
+            <link rel="stylesheet" href="/ops.css"><link rel="stylesheet" href="/look.css"></head><body><a class="skip" href="#content">Skip to content</a>{page}</body></html>
             """, "text/html; charset=utf-8", statusCode: status);
 
     static IResult LoginPage(HttpContext ctx, IAntiforgery af, bool requiresCode, string user = "", string error = "")
@@ -128,7 +128,7 @@ public static partial class AdminEndpoints
                 <nav class="navigation" aria-label="Operations">{nav}</nav>
               </aside>
               <script src="/admin-shell.js"></script>
-              <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div><div class="heading-tools">{action}<button type="button" class="tone-ghost" onclick="window.print()">Print report</button></div></header>{body}</main>
+              <main class="workspace" id="content"><header class="page-heading"><div><h1>{E(title)}</h1><p class="lead">{E(description)}</p></div><div class="heading-tools">{action}{(action.Contains("window.print", StringComparison.Ordinal) ? "" : "<button type=\"button\" class=\"tone-ghost\" onclick=\"window.print()\">Print report</button>")}</div></header>{body}</main>
             </div>
             <script src="/fast-table.js"></script>
             """,status);
@@ -189,7 +189,7 @@ public static partial class AdminEndpoints
     {
         var tone = state switch {
             "Searching" or "Open" or "Pending" => "gold",
-            "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" or "Active" or "Gold" => "green",
+            "Approved" or "Approved (development)" or "Completed" or "Online" or "Resolved" or "Active" or "Gold" or "Verified" => "green",
             "Assigned" or "Arrived" or "InProgress" or "Silver" => "blue",
             "Cancelled" or "Suspended" or "Rejected" or "Blocked" => "red",
             _ => "gray"

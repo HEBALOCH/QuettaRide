@@ -97,8 +97,10 @@ public partial class Home
             if (riderSort == "recommended")
                 Body.Add(Caption(L("Similar pickup times are ranked by rating and completed trips.",
                     "آمد کے قریب اوقات میں ترتیب ریٹنگ اور مکمل سفروں کے مطابق ہے۔")));
-            foreach (var offer in replies)
+            string[] colors = ["#ECFDF5", "#EFF6FF", "#FFF7ED", "#F5F3FF", "#FDF2F8"];
+            for (int index = 0; index < replies.Length; index++)
             {
+                var offer = replies[index];
                 var name = offer.Str("name");
                 var vehicleDescription = L("Verified vehicle", "تصدیق شدہ گاڑی") + " · " + VehicleName(offer.Str("vehicleType"));
                 var plateSuffix = new string(offer.Str("plate").Where(char.IsLetterOrDigit).TakeLast(3).ToArray());
@@ -124,10 +126,25 @@ public partial class Home
                 profile.Add(Copy(OfferRating(offer), 16, true));
                 profile.Add(Caption($"{offer.Num("completedTrips"):0} " + L("completed trips", "مکمل سفر")));
                 profile.Add(Copy(PickupEstimate(offer), 16));
+                long fare = (long)offer.Num("fare");
+                long basis = (long)search.Num("fare");
+                profile.Add(Copy("PKR " + (fare / 100m).ToString("0.##"), 22, true));
+                if (fare > basis)
+                    profile.Add(Caption("+PKR " + ((fare - basis) / 100m).ToString("0.##") + " " + L("counter", "کاؤنٹر")));
                 var expires = OfferUntil(offer);
                 if (expires.Length > 0) profile.Add(Caption(L("Offer valid until ", "پیشکش کا آخری وقت ") + expires));
-                profile.Add(ActionButton(L("Choose ", "منتخب کریں · ") + name, () => ConfirmRider(ride.Str("id"), offer, search.Money("fare"))));
+                var choices = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(new GridLength(2, GridUnitType.Star)) }, ColumnSpacing = 8 };
+                var decline = new Button { Text = L("Decline", "مسترد"), BackgroundColor = C("#F1F5F9"), TextColor = C("#475569"), CornerRadius = 10, TextTransform = TextTransform.None, FontAttributes = FontAttributes.Bold };
+                var accept = new Button { Text = fare > basis ? L("Accept PKR ", "قبول PKR ") + (fare / 100m).ToString("0.##") : L("Choose ", "منتخب کریں · ") + name, BackgroundColor = C("#16A34A"), TextColor = Colors.White, CornerRadius = 10, TextTransform = TextTransform.None, FontAttributes = FontAttributes.Bold };
+                string searchId = ride.Str("id");
+                string offerId = offer.Str("offerId");
+                decline.Clicked += (_, _) => _ = Run(() => DecideCounter(searchId, offerId, false));
+                accept.Clicked += (_, _) => _ = Run(() => fare > basis ? DecideCounter(searchId, offerId, true) : ConfirmRider(searchId, offer, search.Money("fare")));
+                choices.Add(decline);
+                choices.Add(accept, 1, 0);
+                profile.Add(choices);
                 var card = Panel(profile);
+                card.BackgroundColor = C(colors[index % colors.Length]);
                 if (presentedOffers.Add(offer.Str("offerId")))
                 {
                     card.Loaded += (_, _) =>
@@ -166,6 +183,45 @@ public partial class Home
             return;
         }
         RideAudio.Play(RideCue.Confirm);
+        await Dashboard();
+    }
+
+    void CounterStack(JsonNode ride, VerticalStackLayout host)
+    {
+        if (ride["counters"] is not JsonArray rows || rows.Count == 0) return;
+        string[] colors = ["#FFF7ED", "#ECFDF5", "#EFF6FF", "#F5F3FF", "#FDF2F8"];
+        host.Add(new Label { Text = L("Rider counter-offers", "رائیڈر کی کاؤنٹر آفرز"), FontAttributes = FontAttributes.Bold, FontSize = 16, TextColor = C("#0F172A") });
+        int index = 0;
+        foreach (var offer in rows.OfType<JsonNode>())
+        {
+            long fare = (long)offer.Num("fare");
+            long basis = (long)offer.Num("baseFare");
+            var card = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(12), BackgroundColor = C(colors[index++ % colors.Length]) };
+            card.Add(new Label { Text = offer.Str("name"), FontAttributes = FontAttributes.Bold, FontSize = 16, TextColor = C("#0F172A") });
+            var detail = string.Join(" · ", new[] { offer.Str("vehicle"), offer.Str("plate") }.Where(part => part.Length > 0));
+            if (detail.Length > 0) card.Add(new Label { Text = detail, FontSize = 12, TextColor = C("#64748B") });
+            card.Add(new Label { Text = "PKR " + (fare / 100m).ToString("0.##"), FontSize = 22, FontAttributes = FontAttributes.Bold, TextColor = C("#0F172A") });
+            if (fare > basis)
+                card.Add(new Label { Text = "+PKR " + ((fare - basis) / 100m).ToString("0.##") + " " + L("from your offer", "آپ کی آفر سے"), TextColor = C("#B45309"), FontSize = 12 });
+            var buttons = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(new GridLength(2, GridUnitType.Star)) }, ColumnSpacing = 8 };
+            string tripId = ride.Str("id");
+            string offerId = offer.Str("offerId");
+            var decline = new Button { Text = L("Decline", "مسترد"), BackgroundColor = C("#F1F5F9"), TextColor = C("#475569"), CornerRadius = 10, TextTransform = TextTransform.None, FontAttributes = FontAttributes.Bold };
+            var accept = new Button { Text = L("Accept PKR ", "قبول PKR ") + (fare / 100m).ToString("0.##"), BackgroundColor = C("#16A34A"), TextColor = Colors.White, CornerRadius = 10, TextTransform = TextTransform.None, FontAttributes = FontAttributes.Bold };
+            decline.Clicked += (_, _) => _ = Run(() => DecideCounter(tripId, offerId, false));
+            accept.Clicked += (_, _) => _ = Run(() => DecideCounter(tripId, offerId, true));
+            buttons.Add(decline);
+            buttons.Add(accept, 1, 0);
+            card.Add(buttons);
+            host.Add(card);
+        }
+    }
+
+    async Task DecideCounter(string tripId, string offerId, bool accept)
+    {
+        await api.Call("customer/trips/" + tripId + "/counters/" + offerId, new { accept });
+        RideAudio.Play(accept ? RideCue.Confirm : RideCue.Cancel);
+        Flash(accept ? L("Offer accepted. Rider is coming.", "آفر قبول۔ رائیڈر آ رہا ہے۔") : L("Offer declined", "آفر مسترد"));
         await Dashboard();
     }
 

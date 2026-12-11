@@ -123,6 +123,7 @@ public partial class Home : ContentPage
     {
         if (busy) return;
         busy = true;
+        await Task.Yield();
         Loading();
         await updates.WaitAsync();
         try { await action(); }
@@ -146,7 +147,12 @@ public partial class Home : ContentPage
         }
         finally
         {
-            if (Spinner.IsRunning) Feedback("");
+            Spinner.IsRunning = Spinner.IsVisible = false;
+            if (Status.Text == L("Loading…", "لوڈ ہو رہا ہے…"))
+            {
+                Status.Text = "";
+                MessageBar.IsVisible = false;
+            }
             busy = false;
             updates.Release();
         }
@@ -207,6 +213,7 @@ public partial class Home : ContentPage
                 case "earnings": await Earnings(); break;
                 case "training": await Training(true); break;
                 case "detail": await Details(detailId); break;
+                case "chat": await OpenChat(chatId); break;
                 default: if (api.LoggedIn) await Dashboard(); else Login(); break;
             }
             if (screen == prior && fields.Count == drafts.Length)
