@@ -44,10 +44,11 @@ internal static class BookingMap
         if (address.Length == 0) parts.Add("local=1");
         var page = "file:///android_asset/quetta-map.html";
         var url = page + "#" + string.Join("&",parts);
-        var web = new WebView { HeightRequest=240, FlowDirection=FlowDirection.LeftToRight };
+        var web = new WebView { HeightRequest=240, FlowDirection=FlowDirection.LeftToRight, BackgroundColor=Color.FromArgb("#E6E9EE") };
 #if ANDROID
         web.HandlerChanged += (_, _) => {
             if (web.Handler?.PlatformView is Android.Webkit.WebView native) {
+                native.SetBackgroundColor(Android.Graphics.Color.ParseColor("#E6E9EE"));
                 if (!(native.Settings.UserAgentString ?? "").Contains("QuettaRide/"))
                     native.Settings.UserAgentString += " QuettaRide/0.1";
             }

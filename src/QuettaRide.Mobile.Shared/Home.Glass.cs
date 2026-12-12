@@ -261,10 +261,12 @@ public partial class Home
         var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 10, RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) } };
         grid.Add(new Ellipse { WidthRequest = 12, HeightRequest = 12, Fill = new SolidColorBrush(C("#22C55E")), VerticalOptions = LayoutOptions.Center });
         grid.Add(new Ellipse { WidthRequest = 12, HeightRequest = 12, Stroke = C("#7C3AED"), StrokeThickness = 2, Fill = Colors.Transparent, VerticalOptions = LayoutOptions.Center }, 0, 1);
-        var from = new Label { Text = pickup?.Str("name") is { Length: > 0 } name ? name : L("Set pickup", "پک اپ مقرر کریں"), FontSize = 15, TextColor = C("#111827"), MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation };
-        var to = new Label { Text = destination?.Str("name") is { Length: > 0 } drop ? drop : L("Enter Dropoff", "ڈراپ آف درج کریں"), FontSize = 15, TextColor = destination == null ? C("#9CA3AF") : C("#111827"), MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation, Margin = new Thickness(0, 8, 0, 0) };
+        var from = new Label { Text = pickup?.Str("name") is { Length: > 0 } name ? name : L("Set pickup", "پک اپ مقرر کریں"), FontSize = 15, TextColor = C("#111827"), MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation, InputTransparent = true, VerticalOptions = LayoutOptions.Center };
+        var to = new Label { Text = destination?.Str("name") is { Length: > 0 } drop ? drop : L("Enter Dropoff", "ڈراپ آف درج کریں"), FontSize = 15, TextColor = destination == null ? C("#9CA3AF") : C("#111827"), MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation, Margin = new Thickness(0, 8, 0, 0), InputTransparent = true, VerticalOptions = LayoutOptions.Center };
         grid.Add(from, 1, 0);
         grid.Add(to, 1, 1);
+        grid.Add(HitButton(() => Choose(true)), 1, 0);
+        grid.Add(HitButton(() => Choose(false)), 1, 1);
         var swap = new Button { Text = "↕", FontSize = 18, BackgroundColor = Colors.Transparent, TextColor = C("#16A34A"), WidthRequest = 40, HeightRequest = 40, Padding = 0, VerticalOptions = LayoutOptions.Center };
         SemanticProperties.SetDescription(swap, L("Swap pickup and dropoff", "پک اپ اور ڈراپ آف تبدیل کریں"));
         swap.Clicked += (_, _) => _ = Run(async () =>
@@ -275,8 +277,6 @@ public partial class Home
         });
         grid.Add(swap, 2, 0);
         Grid.SetRowSpan(swap, 2);
-        Tap(from, () => Choose(true));
-        Tap(to, () => Choose(false));
         var card = new Border
         {
             Content = grid, BackgroundColor = Color.FromRgba(255, 255, 255, 0.92), Stroke = C("#86EFAC"), StrokeThickness = 1.5,
@@ -284,6 +284,29 @@ public partial class Home
         };
         card.Shadow = SoftShadow();
         return card;
+    }
+
+    Button HitButton(Func<Task> act)
+    {
+        var hit = new Button
+        {
+            Text = "", BackgroundColor = Colors.Transparent, BorderWidth = 0, CornerRadius = 0, Padding = 0,
+            HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Fill, MinimumHeightRequest = 44
+        };
+        hit.Clicked += (_, _) => _ = Run(act);
+#if ANDROID
+        hit.HandlerChanged += (_, _) =>
+        {
+            if (hit.Handler?.PlatformView is Android.Widget.Button native)
+            {
+                native.Background = null;
+                native.SetBackgroundColor(Android.Graphics.Color.Transparent);
+                native.SetMinHeight(0);
+                native.SetMinimumHeight(0);
+            }
+        };
+#endif
+        return hit;
     }
 
     void Tap(View view, Func<Task> act)
@@ -301,12 +324,12 @@ public partial class Home
             var words = new VerticalStackLayout { Spacing = 2, Padding = new Thickness(12, 10), WidthRequest = 150 };
             words.Add(new Label { Text = title, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = C("#16A34A") });
             words.Add(new Label { Text = place.Str("name"), FontSize = 13, TextColor = C("#374151"), MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation });
-            var chip = new Grid();
+            var chip = new Grid { MinimumHeightRequest = 52 };
             chip.Add(words);
-            chip.Add(new BoxView { Color = C("#22C55E"), WidthRequest = 8, HeightRequest = 14, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, 0, 12, 0) });
+            chip.Add(new BoxView { Color = C("#22C55E"), WidthRequest = 8, HeightRequest = 14, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, 0, 12, 0), InputTransparent = true });
+            chip.Add(HitButton(async () => { destination = place.DeepClone(); await RememberDestination(place); FrontBooking(); }));
             var frame = new Border { Content = chip, BackgroundColor = Color.FromRgba(255, 255, 255, 0.94), Stroke = C("#E5E7EB"), StrokeThickness = 1, StrokeShape = new RoundRectangle { CornerRadius = 16 } };
             frame.Shadow = SoftShadow();
-            Tap(frame, async () => { destination = place.DeepClone(); await RememberDestination(place); FrontBooking(); });
             row.Add(frame);
         }
         if (savedPlaces["home"] is JsonObject home) Chip(L("HOME", "گھر"), home);
@@ -1545,7 +1568,7 @@ public partial class Home
             if (addressPicked != null) { await addressPicked(value); return; }
             if (origin) { pickup = value; await RememberPickup(value); }
             else { destination = value; await RememberDestination(value); }
-            await Dashboard();
+            FrontBooking();
         }
         var root = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
         var bar = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) }, Padding = new Thickness(8, 8, 12, 4), ColumnSpacing = 8 };
@@ -1761,23 +1784,12 @@ public partial class Home
             Padding = new Thickness(4, 2),
             MinimumHeightRequest = 52
         };
-        var hit = new Button
-        {
-            Text = "",
-            BackgroundColor = Colors.White,
-            BorderWidth = 0,
-            CornerRadius = 0,
-            Padding = 0,
-            HorizontalOptions = LayoutOptions.Fill,
-            VerticalOptions = LayoutOptions.Fill
-        };
-        hit.Clicked += (_, _) => _ = Run(act);
-        grid.Add(hit);
         var words = new VerticalStackLayout { Spacing = 2, Padding = new Thickness(8, 10), InputTransparent = true, VerticalOptions = LayoutOptions.Center };
         foreach (var line in title.Split('\n'))
             words.Add(new Label { Text = line, FontSize = words.Children.Count == 0 && title.Contains('\n') ? 12 : 16, FontAttributes = words.Children.Count == 0 && !title.Contains('\n') ? FontAttributes.Bold : FontAttributes.None, TextColor = words.Children.Count == 0 && title.Contains('\n') ? C("#9CA3AF") : C("#111827"), InputTransparent = true });
         if (detail.Length > 0) words.Add(new Label { Text = detail, FontSize = 13, TextColor = C("#9CA3AF"), InputTransparent = true });
         grid.Add(words);
+        grid.Add(HitButton(act));
         if (side != null)
         {
             var pin = new Button { Text = mark, TextColor = C("#D1D5DB"), BackgroundColor = Colors.White, WidthRequest = 48, HeightRequest = 48, FontSize = 18, Padding = 0 };
