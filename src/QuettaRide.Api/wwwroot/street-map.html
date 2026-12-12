@@ -32,7 +32,8 @@ const map=document.getElementById('map'), tiles=document.getElementById('tiles')
 const args=new URLSearchParams(location.hash.slice(1)), ur=args.get('lang')==='ur', tr=(en,urdu)=>ur?urdu:en;
 const plus=document.getElementById('plus'),minus=document.getElementById('minus'),fitButton=document.getElementById('fit');
 fitButton.textContent=tr('Fit','مرکز');plus.ariaLabel=tr('Zoom in','بڑا کریں');minus.ariaLabel=tr('Zoom out','چھوٹا کریں');
-if(args.get('full')==='1')document.querySelector('nav').style.display='none';
+if(args.get('full')==='1'||args.get('hud')==='0')document.querySelector('nav').style.display='none';
+if(args.get('hud')==='0'){const rec=document.getElementById('recenter');if(rec)rec.style.display='none';}
 const pins=[], visibleTiles=new Map(), touches=new Map(), limit=(n,a,b)=>Math.max(a,Math.min(b,n));
 let z=14,cx,cy,gesture=null,selected=null;
 let manualCamera=false;
@@ -48,7 +49,8 @@ function add(lat,lng,label,kind){if(!Number.isFinite(lat)||!Number.isFinite(lng)
  const el=document.createElement('span'),badge=document.createElement('span'),halo=document.createElement('span');
  el.className='marker '+kind;badge.className='badge';badge.textContent=label;halo.className='halo';el.append(halo,badge);marks.append(el);
  const pin={xy:project(lat,lng),el,badge,halo,label};pins.push(pin);return pin;}
-for(const [key,label,kind] of [['pick',tr('Pickup','پک اپ'),'pick'],['drop',tr('Drop-off','منزل'),'drop'],['rider',args.has('stale')?tr('Last rider position','آخری مقام'):tr('Rider','رائیڈر'),'rider']]){
+const pickName=args.get('hud')==='0'?tr('Device GPS','فون کا مقام'):tr('Pickup','پک اپ');
+for(const [key,label,kind] of [['pick',pickName,'pick'],['drop',tr('Drop-off','منزل'),'drop'],['rider',args.has('stale')?tr('Last rider position','آخری مقام'):tr('Rider','رائیڈر'),'rider']]){
  const p=mapMotion.point(key);if(p){points[key]=add(p.lat,p.lng,label,kind+(key==='rider'&&args.has('stale')?' stale':''));if(mapMotion.entrance)land(points[key]);}}
 for(const zone of args.getAll('zone').slice(0,100)){const [lat,lng,count]=zone.split(',').map(Number);if(Number.isInteger(count)&&count>0)add(lat,lng,String(count),'zone');}
 const hasGuide=!!(points.pick && points.drop && (points.pick.xy[0]!==points.drop.xy[0] || points.pick.xy[1]!==points.drop.xy[1]));
@@ -80,9 +82,9 @@ const rings=[];
 function pulseRings(anchor){
  if(args.get('search')!=='1'||!anchor)return;
  const ns='http://www.w3.org/2000/svg';
- [26,52,82].forEach((radius,i)=>{
+ [42,84,128].forEach((radius,i)=>{
   const ring=document.createElementNS(ns,'circle');
-  ring.setAttribute('r',radius);ring.setAttribute('fill','rgba(34,197,94,.18)');ring.setAttribute('stroke','#16A34A');ring.setAttribute('stroke-width','2');
+  ring.setAttribute('r',radius);ring.setAttribute('fill','rgba(0,168,107,.20)');ring.setAttribute('stroke','#00A86B');ring.setAttribute('stroke-width','2');
   ring.style.transformBox='fill-box';ring.style.transformOrigin='center';
   guide.append(ring);rings.push(ring);
   ring.animate([{transform:'scale(.28)',opacity:.72},{transform:'scale(1)',opacity:.08}],{duration:1700,iterations:Infinity,delay:i*420,easing:'ease-out'});
