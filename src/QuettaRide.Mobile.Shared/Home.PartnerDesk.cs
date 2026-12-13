@@ -47,9 +47,9 @@ public partial class Home
         return button;
     }
 
-    async Task<(long Today, int TodayRides, int Total, long Wallet, double Stars, int Reviews)> PartnerFigures()
+    async Task<(long Today, int TodayRides, int Total, long Wallet, double Stars, int Reviews, long Earned)> PartnerFigures()
     {
-        long today = 0, wallet = 0;
+        long today = 0, wallet = 0, earned = 0;
         int todayRides = 0, total = 0, reviews = 0;
         double stars = 0;
         try
@@ -60,11 +60,12 @@ public partial class Home
             total = (int)earn.Num("totalRides");
             stars = earn.Num("stars");
             reviews = (int)earn.Num("reviews");
+            earned = (long)earn.Num("net");
         }
         catch (Exception) { }
         try { wallet = (long)(await api.Call("wallet")).Num("available"); }
         catch (Exception) { }
-        return (today, todayRides, total, wallet, stars, reviews);
+        return (today, todayRides, total, wallet, stars, reviews, earned);
     }
 
     async Task SetPartnerOnline(bool online)
@@ -267,10 +268,24 @@ public partial class Home
                 : PillButton(online ? "● " + L("Online", "آن لائن") : "○ " + L("Offline", "آف لائن"), online ? "#14532D" : "#1E293B", online ? "#4ADE80" : "#94A3B8", () => SetPartnerOnline(!online));
         id.Add(presence, 2, 0);
         DeskCard(id);
-        DeskCard(StatStrip(
-            (stats.Total.ToString(CultureInfo.InvariantCulture), L("Total rides", "کل سواریاں"), false),
-            ("PKR " + Rupees(stats.Today), L("Today's cash", "آج کی نقدی"), false),
-            ("PKR " + Rupees(stats.Wallet), L("Wallet", "والیٹ"), true)));
+        DeskCard(new VerticalStackLayout
+        {
+            Spacing = 0,
+            Children =
+            {
+                StatStrip(
+                    (stats.Total.ToString(CultureInfo.InvariantCulture), L("Total rides", "کل سواریاں"), false),
+                    ("PKR " + Rupees(stats.Today), L("Today's cash", "آج کی نقدی"), false),
+                    ("PKR " + Rupees(stats.Wallet), L("Wallet", "والیٹ"), true)),
+                new BoxView { HeightRequest = 1, Color = C("#1E293B"), Margin = new Thickness(8, 2) },
+                new Label
+                {
+                    Text = L("Total earned", "کل آمدنی") + "  ·  PKR " + Rupees(stats.Earned),
+                    FontSize = 14, FontAttributes = FontAttributes.Bold, TextColor = C("#FBBF24"),
+                    HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 4)
+                }
+            }
+        });
         var menu = new VerticalStackLayout { Spacing = 0 };
         string docHint = approved ? L("CNIC and licence on file", "شناختی کارڈ اور لائسنس محفوظ") : ReviewLabel(profile.Str("review"));
         DeskLine(menu, L("Vehicle & documents", "گاڑی اور دستاویزات"), docHint, OpenPartnerFile);

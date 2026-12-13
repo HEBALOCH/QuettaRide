@@ -500,12 +500,7 @@ public partial class Home
             return button;
         }
         actions.Add(Act("☎  " + L("Call", "کال"), "#15803D", () => phone.Length == 0 ? Task.CompletedTask : Dial(phone)));
-        actions.Add(Act("W  " + L("WhatsApp", "واٹس ایپ"), "#16A34A", async () =>
-        {
-            var digits = new string(phone.Where(char.IsDigit).ToArray());
-            if (digits.Length == 0 || !await Launcher.Default.TryOpenAsync(new Uri("https://wa.me/" + digits)))
-                if (phone.Length > 0) await Dial(phone);
-        }), 1, 0);
+        actions.Add(Act("W  " + L("WhatsApp", "واٹس ایپ"), "#16A34A", () => OpenWhatsApp(phone)), 1, 0);
         actions.Add(Act("💬  " + L("Chat", "چیٹ"), "#1E293B", () => OpenChat(id)), 2, 0);
         card.Add(actions);
         Body.Add(new Border

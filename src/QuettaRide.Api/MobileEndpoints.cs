@@ -109,18 +109,20 @@ public static class MobileEndpoints
             select new{o.Id,o.TripId,o.State,o.CounterFare,t.CustomerChooses,o.Expires,o.PickupKm,quote=q,customerId=t.CustomerId,customerName=db.Set<Account>().Where(a=>a.Id==t.CustomerId).Select(a=>a.Name).FirstOrDefault()}).Take(30).ToListAsync();
             var result=new List<object>();
             if(rows.Count==0)return result;
+            var listedAt=DateTime.UtcNow;
             var ids=rows.Select(x=>x.customerId).Distinct().ToArray();
             var raw=await (from rate in db.Set<CustomerRating>() join trip in db.Set<Trip>() on rate.TripId equals trip.Id where ids.Contains(trip.CustomerId) select new{trip.CustomerId,rate.Stars}).ToListAsync();
             var praise=raw.GroupBy(x=>x.CustomerId).ToDictionary(g=>g.Key,g=>(stars:g.Average(x=>(double)x.Stars),n:g.Count()));
             var zones=await MapZones.Active(db);
             var position=await db.Set<Position>().AsNoTracking().SingleOrDefaultAsync(p=>p.RiderId==u.Id());
             foreach(var row in rows){
+                if(row.Expires<=listedAt)continue;
                 var q=row.quote;
-                if(position==null || !MapZones.CanOffer(zones,q,position))continue;
-                var route=await approach.For(u.Id(),q);
+                if(position!=null && !MapZones.CanOffer(zones,q,position))continue;
+                var route=position==null?null:await approach.For(u.Id(),q);
                 double stars=0; int reviews=0;
                 if(praise.TryGetValue(row.customerId,out var score)){stars=Math.Round(score.stars,1);reviews=score.n;}
-                if(row.Expires>DateTime.UtcNow)result.Add(new{row.Id,row.TripId,row.State,row.CounterFare,counterSteps=steps,row.customerName,customerStars=stars,customerReviews=reviews,row.CustomerChooses,row.Expires,row.PickupKm,serverTime=DateTime.UtcNow,approach=route,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Fare,q.Commission,q.Metres,q.Seconds,q.Provider});
+                result.Add(new{row.Id,row.TripId,row.State,row.CounterFare,counterSteps=steps,row.customerName,customerStars=stars,customerReviews=reviews,row.CustomerChooses,row.Expires,row.PickupKm,serverTime=listedAt,approach=route,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Fare,q.Commission,q.Metres,q.Seconds,q.Provider});
             }
             return result;
         });
