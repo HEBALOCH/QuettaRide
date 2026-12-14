@@ -11,7 +11,7 @@ public partial class Home : ContentPage
     string screen = "loading", fingerprint = "", phone = "", challenge = "", bookingKey = "", note = "";
     string detailId = "", developmentCode = "", verificationCode = "", serverDraft = "", searchTerm = "";
     string displayedTripId = "", displayedTripState = "";
-    bool detailFromHistory, choosingOrigin, showConnection, gpsNeeded, autoAccept = true, seenStopHint;
+    bool detailFromHistory, choosingOrigin, showConnection, gpsNeeded, autoAccept = true, seenStopHint, feedbackOpen;
     readonly List<JsonNode> rideStops = new();
     JsonNode? pickup, destination, estimate, trip, profile, chosenPin;
     JsonNode offers = new JsonArray(), info = new JsonObject();
@@ -171,55 +171,57 @@ public partial class Home : ContentPage
         AccountTab.Text = L("Account", "اکاؤنٹ");
     }
 
-    async void SwitchLanguage(object? sender, EventArgs e)
+    async void SwitchLanguage(object? sender, EventArgs e) => await Run(ApplyLanguage);
+
+    async Task ApplyLanguage()
     {
-        await Run(async () =>
+        var drafts = fields.Select(entry => entry.Text).ToArray();
+        string prior = screen;
+        ur = !ur;
+        Preferences.Set("urdu", ur);
+        SetLanguage();
+        switch (screen)
         {
-            var drafts = fields.Select(entry => entry.Text).ToArray();
-            string prior = screen;
-            ur = !ur;
-            Preferences.Set("urdu", ur);
-            SetLanguage();
-            switch (screen)
-            {
-                case "code": VerifyNumber(); break;
-                case "smslogin": PhoneLogin(); break;
-                case "signup": CustomerLogin(true); break;
-                case "accountdetails": CustomerAccountDetails(); break;
-                case "recovery": CustomerRecovery(false); break;
-                case "reset": CustomerRecovery(true); break;
-                case var view when view.StartsWith("batch", StringComparison.Ordinal) && batchRedraw != null:
-                    await batchRedraw(); break;
-                case "search": await Choose(choosingOrigin, true); break;
-                case "quote": ShowQuote(); break;
-                case "shops": await ShopHome(); break;
-                case "commutes": await CommuteHome(commutePage); break;
-                case "commutemanifest" when manifestDeparture!=null: await CommuteManifest(manifestDeparture); break;
-                case "wallet": await WalletHome(); break;
-                case "bookings": await BookingsHome(); break;
-                case "stops": EditStops(); break;
-                case "saved": await SavedPlaces(); break;
-                case "contact": await ContactUs(); break;
-                case "payment-choice": await PaymentOptions(); break;
-                case "shopcart": await ShopCart(); break;
-                case "shopreview": ShopReview(); break;
-                case "instalmentconsent": InstalmentConsent(); break;
-                case "instalments": await InstalmentHistory(); break;
-                case "instalmentdetail": await InstalmentDetails(instalmentId); break;
-                case "ordercontents": await OrderContents(basketTripId); break;
-                case "history": await History(); break;
-                case "menu": await CustomerProfile(); break;
-                case "profile": await Account(); break;
-                case "earnings": await Earnings(); break;
-                case "training": await Training(true); break;
-                case "detail": await Details(detailId); break;
-                case "chat": await OpenChat(chatId); break;
-                case "loading": OpeningRide(currentTitle); break;
-                default: if (api.LoggedIn) await Dashboard(); else Login(); break;
-            }
-            if (screen == prior && fields.Count == drafts.Length)
-                for (int i = 0; i < drafts.Length; i++) fields[i].Text = drafts[i];
-        });
+            case "code": VerifyNumber(); break;
+            case "smslogin": PhoneLogin(); break;
+            case "signup": CustomerLogin(true); break;
+            case "accountdetails": CustomerAccountDetails(); break;
+            case "recovery": CustomerRecovery(false); break;
+            case "reset": CustomerRecovery(true); break;
+            case var view when view.StartsWith("batch", StringComparison.Ordinal) && batchRedraw != null:
+                await batchRedraw(); break;
+            case "search": await Choose(choosingOrigin, true); break;
+            case "quote": ShowQuote(); break;
+            case "shops": await ShopHome(); break;
+            case "commutes": await CommuteHome(commutePage); break;
+            case "commutemanifest" when manifestDeparture!=null: await CommuteManifest(manifestDeparture); break;
+            case "wallet": await WalletHome(); break;
+            case "bookings": await BookingsHome(); break;
+            case "stops": EditStops(); break;
+            case "saved": await SavedPlaces(); break;
+            case "contact": await ContactUs(); break;
+            case "payment-choice": await PaymentOptions(); break;
+            case "shopcart": await ShopCart(); break;
+            case "shopreview": ShopReview(); break;
+            case "instalmentconsent": InstalmentConsent(); break;
+            case "instalments": await InstalmentHistory(); break;
+            case "instalmentdetail": await InstalmentDetails(instalmentId); break;
+            case "ordercontents": await OrderContents(basketTripId); break;
+            case "history": await History(); break;
+            case "menu": await CustomerProfile(); break;
+            case "profile": await Account(); break;
+            case "partnerfile": await PartnerFile(); break;
+            case "bidding": await BiddingSettings(); break;
+            case "about": await PartnerAbout(); break;
+            case "earnings": await Earnings(); break;
+            case "training": await Training(true); break;
+            case "detail": await Details(detailId); break;
+            case "chat": await OpenChat(chatId); break;
+            case "loading": OpeningRide(currentTitle); break;
+            default: if (api.LoggedIn) await Dashboard(); else Login(); break;
+        }
+        if (screen == prior && fields.Count == drafts.Length)
+            for (int i = 0; i < drafts.Length; i++) fields[i].Text = drafts[i];
     }
 
     async void OpenRide(object? sender, EventArgs e) => await Run(() => Dashboard());
@@ -342,14 +344,22 @@ public partial class Home : ContentPage
             try { detailFromHistory = false; await Details(last); Preferences.Remove(resumeKey); return; }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { Preferences.Remove(resumeKey); }
         }
+        if (feedbackOpen && !Partner)
+        {
+            if (trip != null && trip.Str("state") != "Completed") feedbackOpen = false;
+            else return;
+        }
         // The server clock changes on every response. Trip controls only need redrawing when data changes.
         trip?.AsObject().Remove("serverTime");
         var tripLayout=trip?.DeepClone();
         tripLayout?.AsObject().Remove("position");
         if(trackingMap?.TripId==trip.Str("id"))trackingMap?.Update(trip?["position"]);
-        string next = string.Join("|", tripLayout?.ToJsonString(), profile.ToJsonString(), offers.ToJsonString(), riderResponses?.ToJsonString());
+        string offerKey = OfferSignature(offers);
+        string next = string.Join("|", tripLayout?.ToJsonString(), profile.ToJsonString(), offerKey, riderResponses?.ToJsonString());
         if (refreshError) { Feedback(""); refreshError = false; }
         if (!force && next == fingerprint)
+            return;
+        if (!force && Partner && trip == null && DateTime.UtcNow < counterHoldUntil && offerKey == counterHoldKey)
             return;
         if (!force && fields.Any(f => f.IsFocused) && displayedTripId == trip.Str("id") && displayedTripState == trip.Str("state")) return;
         fingerprint = next;
@@ -358,7 +368,26 @@ public partial class Home : ContentPage
         detailFromHistory = false;
         Start("home", trip == null ? (Partner ? L("Rider dashboard", "رائیڈر ڈیش بورڈ") : L("Where to?", "کہاں جانا ہے؟")) :
             ChoosingRider(trip) ? L("Choose your rider", "اپنا رائیڈر منتخب کریں") : State(trip.Str("state")));
-        if (trip != null) TripCard(trip); else if (Partner) RiderHome(); else CustomerHome();
+        if (trip != null) TripCard(trip); else if (Partner) await RiderHome(); else CustomerHome();
+    }
+
+    // Live GPS and the server clock change on every poll. Rebuilding the request cards
+    // for those fields pulls the Accept button out from under the rider's finger.
+    static string OfferSignature(JsonNode node)
+    {
+        if (node is not JsonArray list) return "";
+        var parts = new System.Text.StringBuilder();
+        foreach (var item in list)
+        {
+            if (item == null) continue;
+            parts.Append(item.Str("id")).Append('|')
+                .Append(item.Str("state")).Append('|')
+                .Append(item.Str("expires")).Append('|')
+                .Append(item.Num("fare").ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+                .Append(item.Num("counterFare").ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+                .Append(item.Str("customerName")).Append(';');
+        }
+        return parts.ToString();
     }
     bool refreshError;
 

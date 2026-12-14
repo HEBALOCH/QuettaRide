@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace QuettaRide;
-public record Booking(Guid QuoteId,string Operation,string Note,ParcelInput? Parcel=null,Guid? CompanyId=null,long? OfferedFarePaisa=null,Passenger? Passenger=null,string? PaymentChoice=null);
+public record Booking(Guid QuoteId,string Operation,string Note,ParcelInput? Parcel=null,Guid? CompanyId=null,long? OfferedFarePaisa=null,Passenger? Passenger=null,string? PaymentChoice=null,bool? UseCredits=null);
 public record PositionInput(double Lat,double Lng,double Accuracy,DateTimeOffset Observed);
 public record TripCommand(string Action,string? Pin=null,long? Amount=null,string? Reason=null,string? Operation=null,string? DeliveryCode=null,long? CodCollectedPaisa=null);
 public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,IDataProtectionProvider protection,PickupRoute approach,ILogger<Rides> log)
@@ -46,12 +46,23 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         var q=new Quote{CustomerId=customer,AreaId=area.Id,PolicyId=policy.Id,VehicleType=req.VehicleType,ServiceType=req.ServiceType,RentalHours=req.RentalHours,HourlyRatePaisa=rental?rate.HourlyRatePaisa:0,Pickup=req.Pickup.Name,PickLat=req.Pickup.Lat,PickLng=req.Pickup.Lng,Destination=destination.Name,DropLat=destination.Lat,DropLng=destination.Lng,Metres=estimate.Metres,Seconds=estimate.Seconds,Provider=estimate.Provider,Fare=fare,Commission=Rules.Commission(fare,policy.CommissionBps),Expires=Now.AddMinutes(3)};
         q.FareBasisJson = FareBasis.Capture(policy, rate, baseFare, fare);
         await Commerce.Price(db,q,req,policy,Now);
-        db.Add(q);approach.RememberPreview(q.Id,estimate.EncodedPath);return q;
+        db.Add(q);
+        var path = estimate.EncodedPath;
+        if (string.IsNullOrEmpty(path) && !roundTrip && !cfg.GetValue("Development:Simulation", false))
+            path = await PickupRoute.StreetPath(req.Pickup, destination);
+        approach.RememberPreview(q.Id, path);
+        return q;
+    }
+    public static bool NegotiableFare(string? service) => service is "Ride" or "Parcel";
+    public async Task<int> ParcelCapRupees()
+    {
+        int cap = (await db.Set<OperationsPreferences>().FindAsync(1))?.ParcelCapRupees ?? 0;
+        return cap is >= 1000 and <= 100000 ? cap : 10000;
     }
     public static object QuoteView(Quote q,string? roadPath=null)
     {
         var fareDetails=FareBasis.Read(q);
-        var offerStepPaisa=q.ServiceType=="Ride" && fareDetails!=null ? FareBasis.OfferStep : 0;
+        var offerStepPaisa=NegotiableFare(q.ServiceType) && fareDetails!=null ? FareBasis.OfferStep : 0;
         return new{q.Id,roadPath,fareDetails,offerStepPaisa,maximumOfferPaisa=FareBasis.MaximumCash,q.ServiceType,q.VehicleType,q.RentalHours,q.HourlyRatePaisa,q.Pickup,q.Destination,q.Metres,q.Seconds,q.Fare,q.Commission,q.Provider,q.Expires,q.PickLat,q.PickLng,q.DropLat,q.DropLng,currency="PKR",unit="paisa"};
     }
     public async Task<Trip> Book(Guid customer,Booking req,bool shopCheckout=false,bool batchDispatch=false,bool customerChooses=false)
@@ -68,8 +79,11 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
             var passenger=CleanPassenger(req.Passenger);
             if(passenger?.Name!=agreement?.PassengerName || passenger?.Phone!=agreement?.PassengerPhone || (req.PaymentChoice??"Cash")!=(agreement?.PaymentChoice??"Cash"))
                 throw new RuleError("Booking key already used for different passenger or payment details.");
-            if(retryFare!=(agreement?.FirstOffer??bookedQuote.Fare) || (req.OfferedFarePaisa.HasValue && bookedQuote.ServiceType!="Ride"))
+            if(retryFare!=(agreement?.FirstOffer??bookedQuote.Fare) || (req.OfferedFarePaisa.HasValue && !NegotiableFare(bookedQuote.ServiceType)))
                 throw new RuleError("Booking key already used with a different fare.");
+            bool spendCredits=req.UseCredits!=false;
+            if((FareBasis.Read(bookedQuote)?.SpendCredits??true)!=spendCredits)
+                throw new RuleError("Booking key already used with a different credit choice.");
             await ParcelFlow.CheckRetry(db,previous.Id,req.Parcel);
             return previous;
         }
@@ -80,6 +94,8 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         if(batchDispatch) await ServiceControls.Require(db,"Batch");
         if(req.CompanyId.HasValue) await ServiceControls.Require(db,"Company");
         if(q.ServiceType=="Parcel" && req.Parcel?.CodPaisa>0) await ServiceControls.Require(db,"COD");
+        if(q.ServiceType is "Parcel" or "Shop" && req.Parcel?.CodPaisa > await ParcelCapRupees()*100L)
+            throw new RuleError("Parcel value is above the office limit.",400);
         if(customerChooses&&q.ServiceType!="Ride")throw new RuleError("Rider selection is available for rides only.",400);
         if(q.ServiceType=="Shop"&&!shopCheckout)throw new RuleError("Confirm the basket through shop checkout.",409);
         if(!batchDispatch&&await db.Set<DeliveryDrop>().AnyAsync(d=>d.QuoteId==req.QuoteId))
@@ -99,7 +115,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         if(req.OfferedFarePaisa is long offer)
         {
             var basis=FareBasis.Read(q);
-            if(q.ServiceType!="Ride" || basis==null)throw new RuleError("Fare adjustment is unavailable for this quote.",400);
+            if(!NegotiableFare(q.ServiceType) || basis==null)throw new RuleError("Fare adjustment is unavailable for this quote.",400);
             if(offer<=0 || offer<basis.MinimumOfferPaisa || offer>FareBasis.MaximumCash || (offer-q.Fare)%FareBasis.OfferStep!=0)
                 throw new RuleError("Choose a fare within the allowed range in PKR 5 steps.",400);
             if(offer!=q.Fare)
@@ -109,6 +125,12 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
                 q.Fare=offer;
                 q.Commission=Rules.Commission(offer,basis.CategoryCommissionBps??policy.CommissionBps);
             }
+        }
+        if(req.UseCredits==false)
+        {
+            var basis=FareBasis.Read(q);
+            if(basis is {SpendCredits:true})
+                q.FareBasisJson=System.Text.Json.JsonSerializer.Serialize(basis with {SpendCredits=false});
         }
         var t=new Trip{QuoteId=q.Id,CustomerId=customer,CompanyId=req.CompanyId,CustomerChooses=customerChooses,BookingKey=key,Note=req.Note??"",Created=Now,Deadline=Now.AddSeconds(Setting("SearchSeconds",150))};
         await Commerce.Redeem(db,q);
@@ -225,7 +247,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         if(slots<=0||(!t.CustomerChooses&&pending>0))return;
         var q=await db.Set<Quote>().FindAsync(t.QuoteId)??throw new RuleError("Quote missing.");
         foreach(var p in (await Eligible(q)).Where(p=>offers.All(x=>x.RiderId!=p.Id||x.State=="Cancelled")).Take(slots)){
-            db.Add(new Offer{TripId=t.Id,RiderId=p.Id,Created=Now,Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",30)),t.Deadline}.Min(),PickupKm=p.Km});Notice(p.Id,"Offer",t.Id);
+            db.Add(new Offer{TripId=t.Id,RiderId=p.Id,Created=Now,Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",120)),t.Deadline}.Min(),PickupKm=p.Km});Notice(p.Id,"Offer",t.Id);
         }
     }
     public async Task<List<Account>> DispatchChoices(Trip trip)
@@ -250,7 +272,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
             var q=(await db.Set<Quote>().FindAsync(trip.QuoteId))!;
             var position=await db.Set<Position>().SingleAsync(p=>p.RiderId==rider);
             chosen=new Offer{TripId=trip.Id,RiderId=rider,Created=Now,PickupKm=Rules.Km(position.Lat,position.Lng,q.PickLat,q.PickLng),
-                Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",30)),trip.Deadline}.Min()};
+                Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",120)),trip.Deadline}.Min()};
             db.Add(chosen);
         }
         Notice(rider,"Offer",trip.Id);
@@ -294,16 +316,24 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
     }
     async Task<Trip> Assign(Trip trip,Offer winner,Guid actor)
     {
+        var quote = (await db.Set<Quote>().FindAsync(trip.QuoteId))!;
         if (await db.Set<TripPaymentTerms>().FindAsync(trip.Id) is { } terms)
         {
-            var quote = (await db.Set<Quote>().FindAsync(trip.QuoteId))!;
             var limit = (await ManualPayments.Settings(db)).Limit;
             var blocked = await ManualPayments.Ineligible(db, winner.RiderId, quote.Commission, terms.Mode, terms.Method, limit);
             if (blocked != null) throw new RuleError(blocked);
             terms.Receiver = await ManualPayments.RiderNumber(db, winner.RiderId, terms.Method);
         }
         winner.State="Accepted";trip.RiderId=winner.RiderId;trip.State="Assigned";
-        trip.PickupDeadline=Now.AddSeconds(Setting("PickupSeconds",600));ResetPin(trip);
+        trip.PickupDeadline=Now.AddSeconds(Setting("PickupSeconds",600));
+        if (quote.ServiceType is "Parcel" or "Shop")
+        {
+            trip.PinCipher = null;
+            trip.PinExpiry = null;
+            trip.PinAttempts = 0;
+            trip.LastPinAttempt = null;
+        }
+        else ResetPin(trip);
         var others=db.Set<Offer>().Where(o=>o.Id!=winner.Id&&(o.TripId==trip.Id||o.RiderId==winner.RiderId)&&(o.State=="Pending"||o.State=="Proposed"||o.State=="Countered"));
         var lost=await (from o in others join t in db.Set<Trip>() on o.TripId equals t.Id
             where o.State=="Proposed"||o.State=="Countered" select new{o.TripId,t.CustomerId,o.RiderId}).ToListAsync();
@@ -332,7 +362,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
         if(t==null||(t.CustomerId!=actor&&t.RiderId!=actor))throw new RuleError("Trip unavailable.",404);
         bool rider=t.RiderId==actor;
         switch(req.Action){
-            case "reset-delivery-code" when !rider && Rules.Active(t.State):
+            case "reset-delivery-code" when !rider && t.State=="InProgress":
                 var resetParcel=await db.Set<Parcel>().FindAsync(t.Id)??throw new RuleError("No parcel on this trip.");
                 ParcelFlow.ResetCode(resetParcel,deliveryCodes);Event(t,"DeliveryCodeReset","Sender issued a new delivery code",actor);break;
             case "reset-pin" when !rider && t.State is "Assigned" or "Arrived":
@@ -349,11 +379,16 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
             case "arrive" when rider && t.State=="Assigned" && t.PickupDeadline>Now:t.State="Arrived";Event(t,t.State,"At pickup",actor);break;
             case "start" when rider && t.State=="InProgress":break;
             case "start" when rider && t.State=="Arrived":
-                if(t.PinExpiry<=Now||t.PinAttempts>=5||t.PinCipher==null)throw new RuleError("PIN expired or locked.");
-                if(t.LastPinAttempt>Now.AddSeconds(-2))throw new RuleError("Wait before retrying.",429);
-                t.LastPinAttempt=Now;t.PinAttempts++;
-                if(pins.Unprotect(t.PinCipher)!=req.Pin)return Results.Json(new{error="Incorrect trip PIN."},statusCode:400);
-                t.State="InProgress";t.PinCipher=null;Event(t,t.State,"PIN verified",actor);break;
+                var started=await db.Set<Quote>().FindAsync(t.QuoteId);
+                bool parcelTrip=started?.ServiceType is "Parcel" or "Shop";
+                if(!parcelTrip)
+                {
+                    if(t.PinExpiry<=Now||t.PinAttempts>=5||t.PinCipher==null)throw new RuleError("PIN expired or locked.");
+                    if(t.LastPinAttempt>Now.AddSeconds(-2))throw new RuleError("Wait before retrying.",429);
+                    t.LastPinAttempt=Now;t.PinAttempts++;
+                    if(pins.Unprotect(t.PinCipher)!=req.Pin)return Results.Json(new{error="Incorrect trip PIN."},statusCode:400);
+                }
+                t.State="InProgress";t.PinCipher=null;Event(t,t.State,parcelTrip?"Parcel picked up":"PIN verified",actor);break;
             case "request-payment" when rider && t.State=="InProgress":
                 var requested = await db.Set<TripPaymentTerms>().FindAsync(t.Id)
                     ?? throw new RuleError("This ride does not use direct rider payment.");
@@ -428,6 +463,7 @@ public sealed partial class Rides(RideDb db,IRoutes routes,IConfiguration cfg,ID
     async Task<long> WalletShare(Trip t, Quote q)
     {
         if (t.CompanyId.HasValue || q.Fare <= 0) return 0;
+        if (FareBasis.Read(q)?.SpendCredits == false) return 0;
         if ((await db.Set<TripArrangement>().FindAsync(t.Id))?.PaymentChoice is { } choice && choice != "Cash") return 0;
         if (await db.Set<TripPaymentTerms>().FindAsync(t.Id) != null) return 0;
         if (await db.Set<WalletEntry>().AnyAsync(x => x.TripId == t.Id && x.Kind == "Fare")) return 0;

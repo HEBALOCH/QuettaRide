@@ -75,7 +75,7 @@ public sealed partial class Rides
         if(t.State!="Searching" || t.Deadline<=Now)throw new RuleError("The search has ended. Refresh your ride.");
         var q=(await db.Set<Quote>().FindAsync(t.QuoteId))!;
         var basis=FareBasis.Read(q);
-        if(q.ServiceType!="Ride" || basis==null)throw new RuleError("Fare adjustment is unavailable.");
+        if(!NegotiableFare(q.ServiceType) || basis==null)throw new RuleError("Fare adjustment is unavailable.");
         var a=await db.Set<TripArrangement>().FindAsync(id);
         if((a?.Version??0)!=change.Version)throw new RuleError("The offer has changed. Refresh your ride.",409);
         if(change.Fare<=0 || change.Fare<basis.MinimumOfferPaisa || change.Fare>FareBasis.MaximumCash || change.Fare % FareBasis.OfferStep != 0)
@@ -92,7 +92,7 @@ public sealed partial class Rides
         foreach(var o in previous.Where(o=>OpenOffer(o.State)))o.State="Superseded";
         t.SearchRestarted=Now;
         foreach(var rider in renew){
-            db.Add(new Offer{TripId=id,RiderId=rider,Created=t.SearchRestarted.Value,Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",30)),t.Deadline}.Min(),PickupKm=eligible[rider].Km});
+            db.Add(new Offer{TripId=id,RiderId=rider,Created=t.SearchRestarted.Value,Expires=new[]{Now.AddSeconds(Setting("OfferSeconds",120)),t.Deadline}.Min(),PickupKm=eligible[rider].Km});
             Notice(rider,"FareChanged",id);
         }
         Event(t,"FareChanged",Rules.Pkr(prior)+" → "+Rules.Pkr(q.Fare),customer);

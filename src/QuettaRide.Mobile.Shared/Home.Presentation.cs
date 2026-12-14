@@ -71,6 +71,7 @@ public partial class Home
         backTarget = null;
         fields.Clear();
         Body.Clear();
+        Body.Spacing = 14;
         Glass(false);
         var heading = Copy(title, 29, true);
         heading.LineHeight = 1.12;
@@ -84,15 +85,17 @@ public partial class Home
         Feedback("");
         Tabs.IsVisible = MenuButton.IsVisible && view is not ("login" or "code");
         bool inHistory = view == "history" || view == "detail" && detailFromHistory;
-        StyleTab(RideTab, !inHistory && view != "profile");
+        bool accountTab = view is "profile" or "partnerfile" or "bidding" or "about";
+        StyleTab(RideTab, !inHistory && !accountTab);
         StyleTab(HistoryTab, inHistory);
-        StyleTab(AccountTab, view == "profile");
+        StyleTab(AccountTab, accountTab);
         if (changed)
         {
             EnterPage();
             Dispatcher.Dispatch(() => _ = PageScroll.ScrollToAsync(0, 0, false));
         }
         if (view == "loading") OpeningRide(title);
+        PaintOfferDeck();
     }
 
     static void StyleTab(Button tab, bool selected)
